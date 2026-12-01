@@ -63,7 +63,7 @@ const PROPERTY_DATA = {
 
 // ===== ИНИЦИАЛИЗАЦИЯ БД =====
 async function initDB() {
-    await dbRun("CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY, balance INTEGER DEFAULT 1000, reputation INTEGER DEFAULT 0, xp INTEGER DEFAULT 0, level INTEGER DEFAULT 1, reg_date TEXT, duel_wins INTEGER DEFAULT 0, bonus_count INTEGER DEFAULT 0, premium_until INTEGER DEFAULT 0, org TEXT, country TEXT, clothes TEXT, cars TEXT DEFAULT '[]', reward_cars TEXT DEFAULT '[]', last_bonus_date TEXT, bonus_streak INTEGER DEFAULT 0, sim_card TEXT, daily_xp INTEGER DEFAULT 0, winter_cases INTEGER DEFAULT 0)");
+    await dbRun("CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY, balance INTEGER DEFAULT 1000, reputation INTEGER DEFAULT 0, xp INTEGER DEFAULT 0, level INTEGER DEFAULT 1, reg_date TEXT, duel_wins INTEGER DEFAULT 0, bonus_count INTEGER DEFAULT 0, premium_until INTEGER DEFAULT 0, org TEXT, country TEXT, clothes TEXT, cars TEXT DEFAULT '[]', reward_cars TEXT DEFAULT '[]', last_bonus_date TEXT, bonus_streak INTEGER DEFAULT 0, sim_card TEXT, daily_xp INTEGER DEFAULT 0, winter_cases INTEGER DEFAULT 0, invites INTEGER DEFAULT 0)");
     await dbRun("CREATE TABLE IF NOT EXISTS active_duels (msg_id TEXT PRIMARY KEY, challenger TEXT, bet INTEGER, peer_id TEXT)");
     await dbRun("CREATE TABLE IF NOT EXISTS fortune_cd (user_id TEXT PRIMARY KEY, last_used INTEGER)");
     await dbRun("CREATE TABLE IF NOT EXISTS promos (code TEXT PRIMARY KEY, amount INTEGER, limit_count INTEGER, used_by TEXT DEFAULT '')");
@@ -93,6 +93,7 @@ async function initDB() {
     try { await dbRun("ALTER TABLE users ADD COLUMN winter_cases INTEGER DEFAULT 0"); } catch(e) {}
     try { await dbRun("ALTER TABLE users ADD COLUMN daily_xp INTEGER DEFAULT 0"); } catch(e) {}
     try { await dbRun("ALTER TABLE users ADD COLUMN sim_card TEXT"); } catch(e) {}
+    try { await dbRun("ALTER TABLE users ADD COLUMN invites INTEGER DEFAULT 0"); } catch(e) {}
 
     await dbRun("INSERT OR IGNORE INTO countries (name) VALUES ('Россия')");
     await dbRun("INSERT OR IGNORE INTO countries (name) VALUES ('Чечня')");
@@ -275,7 +276,7 @@ function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = 
 }
 // ===== КЛАВИАТУРЫ =====
 
-// Главное меню для ЛС (Пункт 1, 12)
+// Главное меню для ЛС (Пункт 4)
 const mainLsKb = Keyboard.builder()
     .callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR })
     .row()
@@ -290,7 +291,7 @@ const supportMenuKb = Keyboard.builder().inline()
     .callbackButton({ label: '✍️ Написать', payload: { cmd: 'support_write' }, color: Keyboard.POSITIVE_COLOR })
     .callbackButton({ label: '🔙 Назад', payload: { cmd: 'support_back' }, color: Keyboard.SECONDARY_COLOR });
 
-// Клавиатура для торговли (Пункт 14)
+// Меню торговли
 const getTradeKb = (tradeId) => {
     return Keyboard.builder().inline()
         .callbackButton({ label: '✅ Принять', payload: { cmd: 'trade_accept', trade_id: tradeId }, color: Keyboard.POSITIVE_COLOR })
@@ -298,7 +299,6 @@ const getTradeKb = (tradeId) => {
         .toString();
 };
 
-// Остальные клавиатуры
 const getWorkKb = () => {
     return Keyboard.builder().inline()
         .callbackButton({ label: '🎣 Рыбалка', payload: { cmd: 'work_do', type: 'Рыбалка' }, color: Keyboard.POSITIVE_COLOR })
@@ -318,7 +318,6 @@ const getMinesCountKb = (gameId) => {
     return kb.toString();
 };
 
-// Клавиатура Топа (Пункт: Сразу сообщения, внутри общее/в беседе)
 const getTopKb = (authorId, type = 'msgs', scope = 'chat') => {
     const kb = Keyboard.builder().inline();
     kb.callbackButton({ label: '💰 Баланс', payload: { cmd: 'top_menu', type: 'coins', scope, author: authorId }, color: type === 'coins' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
@@ -628,6 +627,19 @@ vk.updates.on('message_new', async (message) => {
             return await message.reply("💼 Выберите работу:", replyParams(getWorkKb()));
         }
 
+        // ПУНКТ 5: ПРЕМИУМ ЗА ИНВАЙТЫ
+        if (cmdWord === 'premium') {
+            if (isPremium) {
+                return await message.reply(`💎 У вас уже есть Премиум до ${new Date(userRow.premium_until).toLocaleDateString('ru-RU')}!`, replyParams());
+            }
+            const invites = userRow.invites || 0;
+            if (invites >= 20) {
+                await dbRun("UPDATE users SET premium_until = ?, invites = invites - 20 WHERE user_id = ?", [Date.now() + 30 * 86400000, String(userId)]);
+                return await message.reply("🎉 Поздравляем! Вы пригласили 20 человек и получаете Премиум на 30 дней (х2 на всё)!", replyParams());
+            }
+            return await message.reply(`💎 ПРЕМИУМ\n\nПригласите 20 человек в беседу и получите Премиум на 30 дней!\n\n📊 Ваш прогресс: ${invites}/20`, replyParams());
+        }
+
         if (cmdWord === 'мои тачки' || cmdWord === 'мои' && parts[1] === 'тачки' || cmdWord === 'ревард') {
             const carsArr = JSON.parse(userRow.cars || '[]');
             const rewardArr = JSON.parse(userRow.reward_cars || '[]');
@@ -686,11 +698,11 @@ vk.updates.on('message_new', async (message) => {
             await dbRun("INSERT OR REPLACE INTO rep_limits (user_id, target_id, last_given) VALUES (?, ?, ?)", [String(userId), String(targetId), now]);
 
             if (isPlus) {
-                await updateReputation(targetId, 1);
+                await updateReputation(targetId, isPremium ? 2 : 1); // Х2 ЕСЛИ ПРЕМИУМ
                 let ev = await dbGet("SELECT * FROM winter_event WHERE user_id = ?", [String(userId)]);
                 if (!ev) await dbRun("INSERT INTO winter_event (user_id) VALUES (?)", [String(userId)]);
                 await dbRun("UPDATE winter_event SET reps_given = reps_given + 1 WHERE user_id = ?", [String(userId)]);
-            } else await updateReputation(targetId, -1);
+            } else await updateReputation(targetId, isPremium ? -2 : -1);
 
             const newRep = await getReputation(targetId);
             const senderName = await getFullName(userId); const targetName = await getFullName(targetId);
@@ -773,6 +785,7 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
+        // ПУНКТ 1: УБРАН "ХУЙ", ИСПРАВЛЕНЫ НАГРАДЫ
         if (cmdWord === 'открыть') {
             const caseName = parts.slice(1).join(' ').toLowerCase().trim();
             
@@ -824,7 +837,8 @@ vk.updates.on('message_new', async (message) => {
                 await dbRun("UPDATE special_cases SET count = count - 1 WHERE user_id = ?", [String(userId)]);
                 await message.reply("📦 Открываю кейс...", replyParams());
                 
-                const possiblePrizes = ['BMW M5 F10', 'BMW M5 F90', 'Ford Mustang', 'Mercedes G Brabus', 'Mercedes G63', 'Mercedes G12', 'Mercedes E-Class', 'Toyota Land Cruiser', 'Audi RS7', 'Хуй'];
+                // УБРАН "ХУЙ"
+                const possiblePrizes = ['BMW M5 F10', 'BMW M5 F90', 'Ford Mustang', 'Mercedes G Brabus', 'Mercedes G63', 'Mercedes G12', 'Mercedes E-Class', 'Toyota Land Cruiser', 'Audi RS7'];
                 const prize = possiblePrizes[Math.floor(Math.random() * possiblePrizes.length)];
                 let carsArr = JSON.parse(userRow.cars || '[]');
                 let resultText = `📦 Кейс открыть выпало "${prize}" поздравляем вас!`;
@@ -851,7 +865,7 @@ vk.updates.on('message_new', async (message) => {
             let streak = userRow.bonus_streak || 0;
             if (lastBonus > 0 && (now - lastBonus) > 172800000) streak = 1; else streak++;
             let xp = (userRow.daily_xp || 0) + 50; if (xp > 2500) xp = 2500;
-            await updateBalance(userId, 1000);
+            await updateBalance(userId, isPremium ? 2000 : 1000); // Х2 ЕСЛИ ПРЕМИУМ
             await dbRun("UPDATE users SET last_bonus_date = ?, bonus_streak = ?, bonus_count = bonus_count + 1, daily_xp = ? WHERE user_id = ?", [String(now), streak, xp, String(userId)]);
             return await message.reply(`🎁 ${await getFullName(userId)} получил ежедневный бонус опыта — ${xp}.\n🔥 Серия: ${streak} дней подряд! Следующий бонус - ${xp} из 2500 опыта`, replyParams());
         }
@@ -863,6 +877,7 @@ vk.updates.on('message_new', async (message) => {
             gameCooldowns.set(userId, Date.now());
         }
 
+        // ДАЛЕЕ ИДУТ ИГРЫ (МОНЕТКА, КРАШ, СТАКАН И Т.Д.)
         if (cmdWord === 'монетка') {
             let side = ["орел", "решка"].find(s => parts.includes(s));
             if (!side) return await message.reply("❌ Выберите 'орел' или 'решка'", replyParams());
@@ -872,8 +887,8 @@ vk.updates.on('message_new', async (message) => {
             if (bet > balance) return await message.reply("❌ У вас недостаточно монеток", replyParams());
             await updateBalance(userId, -bet);
             const res = Math.random() < 0.5 ? 'орел' : 'решка';
-            if (res === side) await updateBalance(userId, bet * 2);
-            return await message.reply(`🪙 Выпал: ${res}\n` + (res === side ? `✅ Выигрыш: ${formatMoney(bet*2)}$!` : `❌ Проигрыш: ${formatMoney(bet)}$`) + `\n💰 Баланс: ${formatMoney(await getBalance(userId))}$`, replyParams());
+            if (res === side) await updateBalance(userId, bet * (isPremium ? 2.2 : 2)); // Х2 ЕСЛИ ПРЕМИУМ
+            return await message.reply(`🪙 Выпал: ${res}\n` + (res === side ? `✅ Выигрыш: ${formatMoney(bet*(isPremium ? 2.2 : 2))}$!` : `❌ Проигрыш: ${formatMoney(bet)}$`) + `\n💰 Баланс: ${formatMoney(await getBalance(userId))}$`, replyParams());
         }
 
         if (cmdWord === 'краш') {
@@ -1019,7 +1034,7 @@ vk.updates.on('message_new', async (message) => {
             for (const [key, data] of Object.entries(CARS_DATA)) { if (key.includes(query) || data.name.toLowerCase().includes(query)) { selectedCar = data; break; } }
             if (!selectedCar) return await message.reply("❌ Такой машины нет. Список: /машины", replyParams());
             let carsArr = JSON.parse(userRow.cars || '[]');
-            if (carsArr.length >= 30) return await message.reply("⚠️ У вас 30/30 машин в автопарке! Чтобы купить новую, сначала освободите место (продайте машину). Новая машина автоматически попадет в Ревард (если покупаете через кейс).", replyParams());
+            if (carsArr.length >= 30) return await message.reply("⚠️ У вас 30/30 машин в автопарке! Чтобы купить новую, сначала освободите место (продайте машину).", replyParams());
             if (balance < selectedCar.price) return await message.reply(`❌ У вас недостаточно монеток! Нужно ${formatMoney(selectedCar.price)}$`, replyParams());
             await updateBalance(userId, -selectedCar.price);
             carsArr.push(selectedCar.name); await dbRun("UPDATE users SET cars = ? WHERE user_id = ?", [JSON.stringify(carsArr), String(userId)]);
@@ -1325,7 +1340,6 @@ vk.updates.on('message_new', async (message) => {
                     const doc = await vk.upload.messageDocument({ peer_id: ADMIN_ID, source: { value: fs.createReadStream(filePath) } });
                     await vk.api.messages.send({ peer_id: ADMIN_ID, message: `Логи игрока [id${targetId}|Игрок]:`, attachment: doc.toString(), random_id: Math.floor(Math.random() * 1000000000) });
                     
-                    // Отправляем разрабам
                     const devs = await dbAll("SELECT user_id FROM staff WHERE role = 'Разработчик'");
                     for (const d of devs) {
                         try { await vk.api.messages.send({ peer_id: d.user_id, message: `Логи игрока [id${targetId}|Игрок]:`, attachment: doc.toString(), random_id: Math.floor(Math.random() * 1000000000) }); } catch(e) {}
@@ -1462,6 +1476,7 @@ vk.updates.on('message_new', async (message) => {
             return await message.reply(txt + "\nВступить: /вступить [название]", replyParams());
         }
 
+        // ПУНКТ 3: ИСПРАВЛЕН ВСТУПЛЕНИЕ В СТРАНУ И ОРГАНИЗАЦИЮ
         if (cmdWord === 'вступить') {
             let name = parts.slice(1).join(' ').trim();
             if (!name) return await message.reply("❌ Формат: /вступить [название страны или организации]", replyParams());
@@ -1469,12 +1484,26 @@ vk.updates.on('message_new', async (message) => {
             if (name.toLowerCase().startsWith('организация ')) name = name.slice(12).trim();
             if (name.toLowerCase().startsWith('в страну ')) name = name.slice(9).trim();
             if (name.toLowerCase().startsWith('в организацию ')) name = name.slice(14).trim();
-            const orgs = await dbAll("SELECT * FROM orgs"); const countries = await dbAll("SELECT * FROM countries");
-            const org = orgs.find(o => o.name.toLowerCase() === name.toLowerCase()); const country = countries.find(c => c.name.toLowerCase() === name.toLowerCase());
+            
+            const orgs = await dbAll("SELECT * FROM orgs"); 
+            const countries = await dbAll("SELECT * FROM countries");
+            const org = orgs.find(o => o.name.toLowerCase() === name.toLowerCase()); 
+            const country = countries.find(c => c.name.toLowerCase() === name.toLowerCase());
+            
             if (!org && !country) return await message.reply("❌ Страна или организация с таким названием не найдена.", replyParams());
-            if (userRow.org || userRow.country) return await message.reply("❌ Вы уже состоите в организации или стране.", replyParams());
-            if (org) { const currentMembers = await dbGet("SELECT COUNT(*) as c FROM users WHERE org = ?", [org.name]); if (currentMembers.c >= org.max_slots) return await message.reply("❌ В организации больше нет свободных мест.", replyParams()); await dbRun("UPDATE users SET org = ? WHERE user_id = ?", [org.name, String(userId)]); return await message.reply(`✅ Вы вступили в организацию ${org.name}!`, replyParams()); } 
-            else { await dbRun("UPDATE users SET country = ? WHERE user_id = ?", [country.name, String(userId)]); return await message.reply(`✅ Вы вступили в страну ${country.name}!`, replyParams()); }
+            
+            if (org) {
+                if (userRow.org) return await message.reply("❌ Вы уже состоите в организации.", replyParams());
+                const currentMembers = await dbGet("SELECT COUNT(*) as c FROM users WHERE org = ?", [org.name]); 
+                if (currentMembers.c >= org.max_slots) return await message.reply("❌ В организации больше нет свободных мест.", replyParams()); 
+                await dbRun("UPDATE users SET org = ? WHERE user_id = ?", [org.name, String(userId)]); 
+                return await message.reply(`✅ Вы вступили в организацию ${org.name}!`, replyParams()); 
+            } 
+            if (country) {
+                if (userRow.country) return await message.reply("❌ Вы уже состоите в стране.", replyParams());
+                await dbRun("UPDATE users SET country = ? WHERE user_id = ?", [country.name, String(userId)]); 
+                return await message.reply(`✅ Вы вступили в страну ${country.name}!`, replyParams()); 
+            }
         }
 
         if (cmdWord === 'покинуть') {
