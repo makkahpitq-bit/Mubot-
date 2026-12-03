@@ -26,7 +26,6 @@ const dbRun = (query, params = []) => new Promise((res, rej) => db.run(query, pa
 const dbGet = (query, params = []) => new Promise((res, rej) => db.get(query, params, (e, r) => e ? rej(e) : res(r)));
 const dbAll = (query, params = []) => new Promise((res, rej) => db.all(query, params, (e, r) => e ? rej(e) : res(r)));
 
-const gameCooldowns = new Map(); 
 const adminStates = new Map(); 
 const chsbNotifyCache = new Map(); 
 
@@ -185,7 +184,7 @@ async function getTargetAndReason(message, cmdName) {
         }
     }
     reason = reason.replace(/[\[\]]/g, '').replace(/"/g, '').trim();
-    if (!reason) reason = "Причина не указана";
+    if (!reason) reason = "Без указания причины";
     return { targetId, reason };
 }
 
@@ -206,21 +205,6 @@ async function generateProfileImage(userId) {
                 canvas.print(font, 0, 405, { text: nameText, alignmentX: Jimp.HORIZONTAL_ALIGN_CENTER, alignmentY: Jimp.VERTICAL_ALIGN_MIDDLE }, 400, 40);
             } catch(e2) {}
         }
-        return await canvas.getBufferAsync(Jimp.MIME_PNG);
-    } catch (e) { return null; }
-}
-
-async function generateBizImage(userId, bizName) {
-    try {
-        const [user] = await vk.api.users.get({ user_ids: userId, fields: 'photo_200' });
-        const nameText = `${user.first_name} ${user.last_name || ''}`.trim();
-        const avatarUrl = user.photo_200 || DEFAULT_PROFILE_PHOTO;
-        const avatar = await Jimp.read(avatarUrl); avatar.cover(200, 200);
-        const canvas = new Jimp(800, 400, 0x101010FF); canvas.composite(avatar, 50, 100);
-        try {
-            const font = await Jimp.loadFont("https://raw.githubusercontent.com/Fluffffy/jimp-cyrillic-fonts/master/fonts/open-sans-32-white/open-sans-32-white.fnt");
-            if (font) { canvas.print(font, 300, 150, `Бизнес: ${nameText}`); canvas.print(font, 300, 200, `${bizName}`); }
-        } catch(e) {}
         return await canvas.getBufferAsync(Jimp.MIME_PNG);
     } catch (e) { return null; }
 }
@@ -416,6 +400,20 @@ const getGoodRateKb = (reportId) => {
 const getDuelKb = (duelId) => {
     return Keyboard.builder().inline()
         .callbackButton({ label: '⚔️ Принять дуэль', payload: { cmd: 'duel_accept', duel_id: String(duelId) }, color: Keyboard.POSITIVE_COLOR })
+        .toString();
+};
+
+const getAdminCallKb = (reporterId, targetId, text) => {
+    return Keyboard.builder().inline()
+        .callbackButton({ label: '✅ Принять жалобу', payload: { cmd: 'admin_call_accept', reporter_id: reporterId, target_id: targetId, text: text }, color: Keyboard.POSITIVE_COLOR })
+        .callbackButton({ label: '🚫 Спам/Флуд', payload: { cmd: 'admin_call_spam', reporter_id: reporterId }, color: Keyboard.NEGATIVE_COLOR })
+        .toString();
+};
+
+const getAdminReportKb = (reportId) => {
+    return Keyboard.builder().inline()
+        .callbackButton({ label: '✍️ Ответить', payload: { cmd: 'report_reply', report_id: reportId }, color: Keyboard.PRIMARY_COLOR })
+        .callbackButton({ label: '🚫 Спам', payload: { cmd: 'report_spam', report_id: reportId }, color: Keyboard.NEGATIVE_COLOR })
         .toString();
 };
 
@@ -651,7 +649,7 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
-        const validCmds = ['стакан', 'кубик', 'монетка', 'дрим', 'краш', 'рулетка', 'рул', 'автомат', 'блэкджек', 'мины', 'топ', 'top', 'профиль', 'баланс', 'бизнес', 'бизнесы', 'машины', 'работа', 'бонус', 'фортуна', 'казино', 'help', 'помощь', 'start', 'начать', 'transfer', 'перевод', 'duel', 'вывести', 'мойбизнес', 'закрыть', 'rep', 'реп', 'промолист', 'promo', 'купить', 'купитьбиз', 'чсб', 'разчсб', 'kick', 'выдать', 'обнулить', 'создать', 'cc', 'ping', 'пинг', 'убрать', 'дом', 'дома', 'гараж', 'гаражи', 'продать', 'бан', 'ban', 'kl', 'mute', 'unmute', 'размут', 'unban', 'разбан', 'заморозить', 'разморозить', 'снять', 'unfreeze', 'pr', 'sellcar', 'слить', 'дондом', 'донгараж', 'cmd', 'моикоманды', 'premium', 'рег', 'q', 'жалоба', 'report', 'вступить', 'покинуть', 'организации', 'организация', 'страна', 'страны', 'датьдолг', 'мойдолг', 'cl', 'снятьпред', 'купитьсим', 'слитьсим', 'event', 'открыть', 'слитьбиз', 'logs', 'чсблист', 'banlist', 'setadmin', 'deladmin', 'staff', 'мои', 'кейсы', 'мои тачки', 'ревард', 'chatid', 'id', 'tr', 'prem', 'поздравить'];
+        const validCmds = ['стакан', 'кубик', 'монетка', 'дрим', 'краш', 'рулетка', 'рул', 'автомат', 'блэкджек', 'мины', 'топ', 'top', 'профиль', 'баланс', 'бизнес', 'бизнесы', 'машины', 'работа', 'бонус', 'фортуна', 'казино', 'help', 'помощь', 'start', 'начать', 'transfer', 'перевод', 'duel', 'вывести', 'мойбизнес', 'закрыть', 'rep', 'реп', 'промолист', 'promo', 'купить', 'купитьбиз', 'чсб', 'разчсб', 'kick', 'выдать', 'обнулить', 'создать', 'cc', 'ping', 'пинг', 'убрать', 'дом', 'дома', 'гараж', 'гаражи', 'продать', 'бан', 'ban', 'kl', 'mute', 'unmute', 'размут', 'unban', 'разбан', 'заморозить', 'разморозить', 'снять', 'unfreeze', 'pr', 'sellcar', 'слить', 'дондом', 'донгараж', 'cmd', 'моикоманды', 'premium', 'рег', 'q', 'жалоба', 'report', 'вступить', 'покинуть', 'организации', 'организация', 'страна', 'страны', 'датьдолг', 'мойдолг', 'cl', 'снятьпред', 'купитьсим', 'слитьсим', 'event', 'открыть', 'слитьбиз', 'logs', 'чсблист', 'banlist', 'setadmin', 'deladmin', 'staff', 'мои', 'кейсы', 'мои тачки', 'ревард', 'chatid', 'id', 'tr', 'prem', 'поздравить', 'gban'];
         
         if (!validCmds.includes(cmdWord)) return; 
 
@@ -794,12 +792,35 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
+        if (cmdWord === 'gban') {
+            if (userId !== ADMIN_ID && userRole !== 'Разработчик') return await message.reply("❌ Только для владельца/разработчика.");
+            const { targetId, reason } = await getTargetAndReason(message, 'gban');
+            if (!targetId) return await message.reply("⚠️ Укажите пользователя (ответом или @упоминанием).");
+            
+            let days = 0;
+            let finalReason = reason;
+            const partsReason = reason.split(' ');
+            if (partsReason.length > 1 && !isNaN(parseInt(partsReason[0]))) { days = parseInt(partsReason[0]); finalReason = partsReason.slice(1).join(' '); }
+            if (!finalReason) finalReason = "Без указания причины";
+            let until = days > 0 ? Date.now() + days * 86400000 : 0;
+            
+            await dbRun("REPLACE INTO blacklist (user_id, reason, until) VALUES (?, ?, ?)", [String(targetId), finalReason, until]);
+            
+            const allChats = await dbAll("SELECT DISTINCT peer_id FROM chat_messages WHERE peer_id > 2000000000");
+            for (const c of allChats) {
+                try { 
+                    await vk.api.messages.removeChatUser({ chat_id: Number(c.peer_id) - 2000000000, user_id: targetId, group_id: GROUP_ID });
+                } catch(e) {}
+            }
+            return await message.reply(`✅ Пользователь ${await getFullName(targetId)} забанен во всех беседах на ${days > 0 ? days + ' дн.' : 'всегда'}.\nПричина: ${finalReason}`);
+        }
+
         if (cmdWord === 'ahelp') {
             if (userId !== ADMIN_ID && userRole !== 'Разработчик') return;
             let txt = `👑 АДМИН КОМАНДЫ\n\n`;
-            txt += `/setadmin [@ник]\n/deladmin [@ник]\n/staff\n/выдать [сумма] [@ник/all]\n/выдать кейс зимний/особый [@ник/all]\n`;
+            txt += `/setadmin [@ник]\n/deladmin [@ник]\n/staff\n/выдать [сумма] [@ник/all]\n/выдать кейс зимний/особый [@ник/all] [кол-во]\n`;
             txt += `/обнулить [@ник/all]\n/cl [@ник/all]\n/kl @ник\n/снятьпред @ник\n`;
-            txt += `/чсб @ник [дней] [причина]\n/разчсб @ник\n/ban @ник [причина]\n/unban @ник\n/banlist\n`;
+            txt += `/чсб @ник [дней] [причина]\n/разчсб @ник\n/gban @ник [дней] [причина]\n/ban @ник [причина]\n/unban @ник\n/banlist\n`;
             txt += `/mute @ник [мин]\n/unmute @ник\n/kick @ник [причина]\n`;
             txt += `/заморозить @ник\n/разморозить @ник\n/logs @ник\n/объявление [текст]\n/создать [код] [сумма] [лимит]\n/cc\n`;
             txt += `/tr реп [@ник] [кол-во]\n/prem [@ник/all] [дней]\n/поздравить [зима/нг] all`;
@@ -1744,27 +1765,6 @@ vk.updates.on('message_new', async (message) => {
         try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
     }
 });
-// ===== КЛАВИАТУРА ДЛЯ HELP (ЧТОБЫ НЕ ЗАСОРЯТЬ ЧАТ) =====
-const getHelpKb = () => {
-    return Keyboard.builder().inline()
-        .callbackButton({ label: '🎮 Игры', payload: { cmd: 'help_menu', section: 'games' }, color: Keyboard.PRIMARY_COLOR })
-        .callbackButton({ label: '💼 Экономика', payload: { cmd: 'help_menu', section: 'eco' }, color: Keyboard.SECONDARY_COLOR })
-        .row()
-        .callbackButton({ label: '🏠 Дома', payload: { cmd: 'help_menu', section: 'houses' }, color: Keyboard.SECONDARY_COLOR })
-        .callbackButton({ label: '🏘️ Гаражи', payload: { cmd: 'help_menu', section: 'garages' }, color: Keyboard.SECONDARY_COLOR })
-        .row()
-        .callbackButton({ label: '👤 Профиль', payload: { cmd: 'help_menu', section: 'profile' }, color: Keyboard.SECONDARY_COLOR })
-        .callbackButton({ label: '📩 Жалобы', payload: { cmd: 'help_menu', section: 'reports' }, color: Keyboard.SECONDARY_COLOR })
-        .row()
-        .callbackButton({ label: '🏛️ Организации', payload: { cmd: 'help_menu', section: 'org' }, color: Keyboard.SECONDARY_COLOR })
-        .callbackButton({ label: '❄️ Зимний ивент', payload: { cmd: 'help_menu', section: 'winter' }, color: Keyboard.PRIMARY_COLOR })
-        .toString();
-};
-
-const getHelpBackKb = () => {
-    return Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
-};
-
 // ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
 vk.updates.on('message_event', async (context) => {
     let answered = false;
@@ -1780,50 +1780,13 @@ vk.updates.on('message_event', async (context) => {
         const userId = context.userId;
         const peerId = context.peerId;
 
-        // ================= ГЛАВНОЕ МЕНЮ (ЛС и Беседы) =================
+        // ================= ГЛАВНОЕ МЕНЮ =================
         if (payload.cmd === 'main_menu') {
             await safeAnswer();
             if (payload.action === 'work') return await vk.api.messages.send({ peer_id: peerId, message: "💼 Выберите работу:", keyboard: getWorkKb(), random_id: 0 });
             if (payload.action === 'roulette') return await vk.api.messages.send({ peer_id: peerId, message: "Для создания игры рулетка напишите команду затем цвет красное/черное чет/нечет ставка\nНапример: /рулетка красное 3000", random_id: 0 });
             if (payload.action === 'profile') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /профиль", random_id: 0 });
             if (payload.action === 'top') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /топ", random_id: 0 });
-        }
-
-        // ================= HELP =================
-        if (payload.cmd === 'help_start') {
-            await safeAnswer();
-            return await vk.api.messages.edit({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), conversation_message_id: context.conversationMessageId });
-        }
-
-        if (payload.cmd === 'help_menu') {
-            await safeAnswer();
-            let msg = "";
-            if (payload.section === 'games') msg = "🎮 Игры:\n/мины (ставка)\n/рулетка (цвет ставка)\n/краш (множитель ставка)\n/монетка (сторона ставка)\n/кубик (1-6 ставка)\n/стакан (1-3 ставка)\n/дрим (1-5 ставка)\n/автомат (ставка)\n/блэкджек (ставка)\n/фортуна";
-            if (payload.section === 'eco') msg = "💼 Экономика:\n/работа\n/бизнесы\n/купитьбиз (название)\n/мойбизнес\n/вывести\n/слитьбиз\n/бонус\n/transfer (сумма) [ответом]\n/duel (ставка)\n/машины\n/купить машина (название)\n/sellcar (название)\n/купитьсим (4 цифры)\n/слитьсим";
-            if (payload.section === 'profile') msg = "👤 Профиль:\n/профиль\n/топ\n/rep + [ответом/@ник]\n/rep - [ответом/@ник]\n/premium\n/ping\n/мои тачки\n/ревард\n/chatid\n/id";
-            if (payload.section === 'reports') msg = "📩 Жалобы:\n/жалоба [причина] (ответом на сообщение)\n/report (текст)";
-            if (payload.section === 'org') msg = "🏛️ Орг/Страны:\n/организации\n/страны\n/вступить (название)\n/покинуть (выйти из орг/страны)";
-            if (payload.section === 'winter') msg = "❄️ ЗИМНИЙ ИВЕНТ ❄️\n\n🎁 Ивент:\n/event\n/открыть кейс зимний\n/открыть кейс особый\n/мои кейсы";
-            
-            if (payload.section === 'houses') {
-                let txt = "🏠 ДОМА\n";
-                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
-                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'house'", [d.name]);
-                    txt += `📍 ${d.name} (${c.c}/20)\n`;
-                }
-                msg = txt + "\n💡 купить дом топ [№] [Локация]";
-            }
-            
-            if (payload.section === 'garages') {
-                let txt = "🏘️ ГАРАЖИ\n";
-                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
-                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'garage'", [d.name]);
-                    txt += `📍 ${d.name} (${c.c}/20)\n`;
-                }
-                msg = txt + "\n💡 купить гараж топ [№] [Локация]";
-            }
-            
-            return await vk.api.messages.edit({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), conversation_message_id: context.conversationMessageId });
         }
 
         // ================= ПОДДЕРЖКА (СВЯЗЬ С АДМИН) =================
@@ -1868,7 +1831,9 @@ vk.updates.on('message_event', async (context) => {
             await safeAnswer({ type: 'show_snackbar', text: '✅ Жалоба взята на рассмотрение.' });
             
             const actionKb = getComplaintActionKb(payload.id);
-            try { await vk.api.messages.send({ peer_id: comp.chat_id, message: `⚖️ Жалоба №${payload.id} взята на рассмотрение модератором ${await getFullName(userId)}.`, random_id: 0 }); } catch(e) {}
+            const roleRow = await dbGet("SELECT role FROM staff WHERE user_id = ?", [String(userId)]);
+            const modRole = roleRow ? roleRow.role : 'Модератор';
+            try { await vk.api.messages.send({ peer_id: comp.chat_id, message: `⚖️ Жалоба №${payload.id} взята на рассмотрение ${modRole}ом ${await getFullName(userId)}.`, random_id: 0 }); } catch(e) {}
             
             return await vk.api.messages.edit({ 
                 peer_id: peerId, 
@@ -1881,6 +1846,7 @@ vk.updates.on('message_event', async (context) => {
         if (payload.cmd === 'complaint_punish') {
             const comp = await dbGet("SELECT * FROM complaints WHERE id = ?", [payload.id]);
             if (!comp || comp.status !== 'in_progress') return await safeAnswer({ type: 'show_snackbar', text: '❌ Жалоба не на рассмотрении.' });
+            if (String(userId) !== comp.reviewer_id) return await safeAnswer({ type: 'show_snackbar', text: '❌ Вы не брали эту жалобу.' });
             
             await safeAnswer();
             adminStates.set(userId, `complaint_punish_${payload.id}`);
@@ -1894,6 +1860,7 @@ vk.updates.on('message_event', async (context) => {
         if (payload.cmd === 'complaint_close_start') {
             const comp = await dbGet("SELECT * FROM complaints WHERE id = ?", [payload.id]);
             if (!comp) return await safeAnswer({ type: 'show_snackbar', text: '❌ Жалоба не найдена.' });
+            if (comp.status === 'closed' || comp.status === 'punished') return await safeAnswer({ type: 'show_snackbar', text: '❌ Жалоба уже закрыта.' });
             
             await safeAnswer();
             adminStates.set(userId, `complaint_close_reason_${payload.id}`);
@@ -1963,7 +1930,7 @@ vk.updates.on('message_event', async (context) => {
             return await vk.api.messages.edit({ peer_id: peerId, message: `✅ Пользователь ${await getFullName(target)} назначен на должность: ${role}`, keyboard: "", conversation_message_id: context.conversationMessageId });
         }
 
-        // ================= РЕПОРТЫ (ИСПРАВЛЕНЫ КНОПКИ ОЦЕНКИ) =================
+        // ================= РЕПОРТЫ =================
         if (payload.cmd === 'report_reply') {
             if (userId !== ADMIN_ID && !(await dbGet("SELECT role FROM staff WHERE user_id = ? AND role = 'Разработчик'", [String(userId)]))) {
                 return await safeAnswer({ type: 'show_snackbar', text: '❌ Только для владельца/разработчика.' });
@@ -2193,7 +2160,7 @@ vk.updates.on('message_event', async (context) => {
 // ===== СИСТЕМА ПРИГЛАШЕНИЙ (ПРЕМИУМ) И ПРОВЕРКА БАНОВ =====
 vk.updates.on('chat_invite_user', async (context) => {
     if (context.memberId > 0) {
-        // Проверка банов при входе
+        // Проверка ГЛОБАЛЬНЫХ банов при входе
         const globalBan = await dbGet("SELECT reason, until FROM blacklist WHERE user_id = ?", [String(context.memberId)]);
         if (globalBan) {
             if (globalBan.until !== 0 && Date.now() > globalBan.until) {
@@ -2201,12 +2168,14 @@ vk.updates.on('chat_invite_user', async (context) => {
             } else {
                 try { 
                     await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID }); 
-                    await vk.api.messages.send({ peer_id: context.peerId, message: `🚫 [id${context.memberId}|Игрок] кикнут (Глобальный ЧС).`, random_id: 0 });
+                    let timeStr = globalBan.until === 0 ? "навсегда" : `на ${Math.ceil((globalBan.until - Date.now()) / 86400000)} дней`;
+                    await vk.api.messages.send({ peer_id: context.peerId, message: `🚫 Пользователь ${await getFullName(context.memberId)} находится в общем списке блокировки во всех беседах ${timeStr}.\nПричина: ${globalBan.reason}`, random_id: 0, disable_mentions: 1 });
                 } catch(e) {}
                 return;
             }
         }
         
+        // Проверка банов В БЕСЕДЕ при входе
         const chatBan = await dbGet("SELECT reason, until FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
         if (chatBan) {
             if (chatBan.until !== 0 && Date.now() > chatBan.until) {
@@ -2214,7 +2183,8 @@ vk.updates.on('chat_invite_user', async (context) => {
             } else {
                 try {
                     await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID });
-                    await vk.api.messages.send({ peer_id: context.peerId, message: `🚫 [id${context.memberId}|Игрок] кикнут (Бан в беседе).\nПричина: ${chatBan.reason}`, random_id: 0, disable_mentions: 1 });
+                    let timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дней`;
+                    await vk.api.messages.send({ peer_id: context.peerId, message: `🚫 Пользователь ${await getFullName(context.memberId)} имеет блокировку в беседе ${timeStr} по причине: ${chatBan.reason}`, random_id: 0, disable_mentions: 1 });
                 } catch(e) {} 
                 return;
             }
