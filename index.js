@@ -262,10 +262,10 @@ function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = 
     }
     if (!isGameOver && currentMoney > 0 && opened.length > 0) {
         kb.callbackButton({ label: `💰 Забрать ${currentMoney}`, payload: { cmd: 'mines_cashout', gameId: String(gameId) }, color: Keyboard.SECONDARY_COLOR });
-
-    return kb.toString();
     }
-    // ===== КЛАВИАТУРЫ =====
+    return kb.toString();
+}
+// ===== КЛАВИАТУРЫ =====
 
 const mainLsKb = Keyboard.builder()
     .callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR })
@@ -1754,7 +1754,6 @@ vk.updates.on('message_new', async (message) => {
         try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
     }
 });
-                         
 // ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
 vk.updates.on('message_event', async (context) => {
     let answered = false;
