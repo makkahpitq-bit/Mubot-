@@ -29,6 +29,7 @@ const dbAll = (query, params = []) => new Promise((res, rej) => db.all(query, pa
 const gameCooldowns = new Map(); 
 const adminStates = new Map(); 
 const chsbNotifyCache = new Map(); 
+const userNameCache = new Map(); // КЭШ ИМЕН ДЛЯ БЫСТРОГО ТОПА
 
 // ===== ДАННЫЕ =====
 const BIZ_DATA = {
@@ -145,10 +146,17 @@ async function updateReputation(userId, amount) {
     await dbRun("UPDATE users SET reputation = ? WHERE user_id = ?", [rep + amount, String(userId)]);
 }
 
+// БЫСТРОЕ ПОЛУЧЕНИЕ ИМЕНИ (С КЭШЕМ)
 async function getFullName(userId) {
+    if (userNameCache.has(String(userId))) {
+        const cached = userNameCache.get(String(userId));
+        if (Date.now() - cached.time < 3600000) return cached.name; // Кэш на 1 час
+    }
     try {
         const [user] = await vk.api.users.get({ user_ids: userId });
-        return `[id${userId}|${user.first_name} ${user.last_name || ''}]`;
+        const name = `[id${userId}|${user.first_name} ${user.last_name || ''}]`;
+        userNameCache.set(String(userId), { name, time: Date.now() });
+        return name;
     } catch { return `[id${userId}|Игрок]`; }
 }
 
@@ -299,12 +307,10 @@ const getMinesCountKb = (gameId) => {
     return kb.toString();
 };
 
-// ===== ТОП КЛАВИАТУРА (КАК НА СКРИНШОТЕ) =====
+// ===== ТОП КЛАВИАТУРА =====
 const getTopKb = (authorId, type = 'msgs', scope = 'chat', repType = 'pos', isMain = true) => {
     const kb = Keyboard.builder().inline();
-    
     if (isMain) {
-        // Главное меню (макс 6 кнопок)
         kb.callbackButton({ label: '✨ Лиги', payload: { cmd: 'top_menu', type: 'level', scope, author: authorId, isMain: false }, color: type === 'level' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
         kb.callbackButton({ label: '⚔️ Дуэли', payload: { cmd: 'top_menu', type: 'duels', scope, author: authorId, isMain: false }, color: type === 'duels' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
         kb.row();
@@ -314,7 +320,6 @@ const getTopKb = (authorId, type = 'msgs', scope = 'chat', repType = 'pos', isMa
         kb.callbackButton({ label: '🎁 Бонус', payload: { cmd: 'top_menu', type: 'bonus', scope, author: authorId, isMain: false }, color: type === 'bonus' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
         kb.callbackButton({ label: '🪙 Монетки', payload: { cmd: 'top_menu', type: 'coins', scope, author: authorId, isMain: false }, color: type === 'coins' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
     } else {
-        // Внутри раздела
         if (type === 'rep') {
             kb.callbackButton({ label: '➕ Положит.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'pos', author: authorId, isMain: false }, color: repType === 'pos' ? Keyboard.POSITIVE_COLOR : Keyboard.SECONDARY_COLOR });
             kb.callbackButton({ label: '➖ Отрицат.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'neg', author: authorId, isMain: false }, color: repType === 'neg' ? Keyboard.NEGATIVE_COLOR : Keyboard.SECONDARY_COLOR });
@@ -417,6 +422,7 @@ const getHelpBackKb = () => {
     return Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
 };
 
+// ОПТИМИЗИРОВАННЫЙ ТОП (БЕЗ ЛАГОВ)
 async function generateTopText(type, scope, repType, rank, peerId) {
     let orderBy = "balance DESC", filter = "balance > 0", titleType = "";
     if (type === 'level') { orderBy = "level DESC, xp DESC"; titleType = "по уровням"; }
@@ -452,7 +458,7 @@ async function generateTopText(type, scope, repType, rank, peerId) {
         title += `${emojis[i]} ${name} - ${val}\n`;
     }
     return title;
-                }
+        }
 // ===== ОБРАБОТКА СООБЩЕНИЙ =====
 vk.updates.on('message_new', async (message) => {
     if (message.isOutbox || message.senderId < 0) return;
@@ -512,7 +518,7 @@ vk.updates.on('message_new', async (message) => {
                 return;
             }
 
-            // ===== ИСПРАВЛЕНИЕ: ЛЮБЫЕ АДМИН-КОМАНДЫ В ЖАЛОБАХ =====
+            // ===== ЛЮБЫЕ АДМИН-КОМАНДЫ В ЖАЛОБАХ =====
             if (state.startsWith('complaint_punish_')) {
                 const compId = state.split('_')[2];
                 adminStates.delete(userId);
@@ -522,12 +528,6 @@ vk.updates.on('message_new', async (message) => {
                 let cmdText = text.trim();
                 if (!cmdText.startsWith('/')) cmdText = '/' + cmdText;
                 if (!cmdText.includes('@') && !cmdText.includes('id')) cmdText += ` @id${comp.target_id}`;
-
-                const fakeMessage = Object.assign(Object.create(Object.getPrototypeOf(message)), message);
-                fakeMessage.text = cmdText;
-                fakeMessage.isChat = true;
-                fakeMessage.peerId = Number(comp.chat_id);
-                fakeMessage.senderId = userId;
 
                 try {
                     await vk.updates.handleUpdate({
@@ -918,7 +918,7 @@ vk.updates.on('message_new', async (message) => {
             const topText = await generateTopText('msgs', 'chat', 'pos', '', peerId);
             let ev = await dbGet("SELECT game_score FROM winter_event WHERE user_id = ?", [String(userId)]);
             if (ev && ev.game_score < 3) await dbRun("UPDATE winter_event SET game_score = game_score + 1 WHERE user_id = ?", [String(userId)]);
-            return await message.reply(topText, replyParams(getTopKb(userId, 'msgs', 'chat', 'pos')));
+            return await message.reply(topText, replyParams(getTopKb(userId, 'msgs', 'chat', 'pos', true)));
         }
 
         if (cmdWord === 'event') {
@@ -2195,31 +2195,33 @@ vk.updates.on('message_event', async (context) => {
     }
 });
 
-// ===== СИСТЕМА ПРИГЛАШЕНИЙ И ПРОВЕРКА БАНОВ (ИСПРАВЛЕНО) =====
+// ===== СИСТЕМА ПРИГЛАШЕНИЙ И ПРОВЕРКА БАНОВ (ФИНАЛЬНОЕ ИСПРАВЛЕНИЕ) =====
 vk.updates.on('chat_invite_user', async (context) => {
-    // Проверяем, что пригласили реального пользователя (а не бота)
     if (context.memberId > 0) {
         // 1. Проверка ГЛОБАЛЬНОГО БАНА (gban)
         const globalBan = await dbGet("SELECT reason, until FROM blacklist WHERE user_id = ?", [String(context.memberId)]);
         if (globalBan) {
             if (globalBan.until !== 0 && Date.now() > globalBan.until) {
-                // Бан истек, удаляем
                 await dbRun("DELETE FROM blacklist WHERE user_id = ?", [String(context.memberId)]);
             } else {
+                let timeStr = globalBan.until === 0 ? "навсегда" : `на ${Math.ceil((globalBan.until - Date.now()) / 86400000)} дней`;
                 try { 
-                    let timeStr = globalBan.until === 0 ? "навсегда" : `на ${Math.ceil((globalBan.until - Date.now()) / 86400000)} дней`;
-                    // 1. Отправляем сообщение
                     await vk.api.messages.send({ 
                         peer_id: context.peerId, 
                         message: `🚫 Пользователь ${await getFullName(context.memberId)} находится в общем списке блокировки во всех беседах ${timeStr}.\nПричина: ${globalBan.reason}`, 
                         random_id: 0, 
                         disable_mentions: 1 
                     });
-                    // 2. Ждем 2 секунды (чтобы сообщение дошло)
-                    await new Promise(r => setTimeout(r, 2000));
-                    // 3. Кикаем
-                    await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID }); 
-                } catch(e) { console.log("Ошибка при кике гбана:", e.message); }
+                } catch(e) {}
+
+                // 3 попытки кика с задержкой
+                for (let i = 0; i < 3; i++) {
+                    await new Promise(r => setTimeout(r, 1000));
+                    try {
+                        await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID });
+                        break; // Если кик удался, выходим из цикла
+                    } catch(e) { console.log(`Попытка кика ${i+1} (гбан) не удалась:`, e.message); }
+                }
                 return;
             }
         }
@@ -2228,23 +2230,26 @@ vk.updates.on('chat_invite_user', async (context) => {
         const chatBan = await dbGet("SELECT reason, until FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
         if (chatBan) {
             if (chatBan.until !== 0 && Date.now() > chatBan.until) {
-                // Бан истек, удаляем
                 await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
             } else {
+                let timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дней`;
                 try {
-                    let timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дней`;
-                    // 1. Отправляем сообщение
                     await vk.api.messages.send({ 
                         peer_id: context.peerId, 
                         message: `🚫 Пользователь ${await getFullName(context.memberId)} имеет блокировку в беседе ${timeStr} по причине: ${chatBan.reason}`, 
                         random_id: 0, 
                         disable_mentions: 1 
                     });
-                    // 2. Ждем 2 секунды
-                    await new Promise(r => setTimeout(r, 2000));
-                    // 3. Кикаем
-                    await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID });
-                } catch(e) { console.log("Ошибка при кике бана:", e.message); } 
+                } catch(e) {}
+
+                // 3 попытки кика с задержкой
+                for (let i = 0; i < 3; i++) {
+                    await new Promise(r => setTimeout(r, 1000));
+                    try {
+                        await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID });
+                        break; // Если кик удался, выходим из цикла
+                    } catch(e) { console.log(`Попытка кика ${i+1} (бан) не удалась:`, e.message); }
+                }
                 return;
             }
         }
@@ -2290,4 +2295,4 @@ vk.updates.startPolling().then(() => {
     console.log("--- БОТ ЗАПУЩЕН ---");
 }).catch(err => {
     console.error("ОШИБКА СТАРТА:", err);
-});
+});                                                                        
