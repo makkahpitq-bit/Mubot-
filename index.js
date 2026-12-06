@@ -1684,7 +1684,7 @@ vk.updates.on('message_new', async (message) => {
 
     } catch (error) {
         console.error("ОШИБКА ПРИ ОБРАБОТКЕ:", error);
-        try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: подожди ты черт я на разработке}}
+        try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
     }
 });
 // ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
