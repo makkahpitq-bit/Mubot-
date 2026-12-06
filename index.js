@@ -300,31 +300,31 @@ const getMinesCountKb = (gameId) => {
 };
 
 // ===== ТОП КЛАВИАТУРА (КАК НА СКРИНШОТЕ) =====
-const getTopKb = (authorId, type = 'msgs', scope = 'chat', repType = 'pos') => {
+const getTopKb = (authorId, type = 'msgs', scope = 'chat', repType = 'pos', isMain = true) => {
     const kb = Keyboard.builder().inline();
-    // Ряд 1
-    kb.callbackButton({ label: '✨ Лиги', payload: { cmd: 'top_menu', type: 'level', scope, author: authorId }, color: type === 'level' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.callbackButton({ label: '⚔️ Дуэли', payload: { cmd: 'top_menu', type: 'duels', scope, author: authorId }, color: type === 'duels' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.row();
-    // Ряд 2
-    kb.callbackButton({ label: '🇮🇹 Репутация', payload: { cmd: 'top_menu', type: 'rep', scope, repType, author: authorId }, color: type === 'rep' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.callbackButton({ label: '🔢 Сообщения', payload: { cmd: 'top_menu', type: 'msgs', scope, author: authorId }, color: type === 'msgs' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR }); // Заменили "Примеры" на "Сообщения"
-    kb.row();
-    // Ряд 3
-    kb.callbackButton({ label: '🎁 Бонус', payload: { cmd: 'top_menu', type: 'bonus', scope, author: authorId }, color: type === 'bonus' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.callbackButton({ label: '🪙 Монетки', payload: { cmd: 'top_menu', type: 'coins', scope, author: authorId }, color: type === 'coins' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.row();
-    // Ряд 4 (переключатель областей)
-    kb.callbackButton({ label: '🌍 Общее', payload: { cmd: 'top_menu', type, scope: 'global', repType, author: authorId }, color: scope === 'global' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.callbackButton({ label: '👥 В беседе', payload: { cmd: 'top_menu', type, scope: 'chat', repType, author: authorId }, color: scope === 'chat' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
-    kb.row();
-    // Ряд 5 (доп. переключение репутации, если она выбрана)
-    if (type === 'rep') {
-        kb.callbackButton({ label: '➕ Положит.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'pos', author: authorId }, color: repType === 'pos' ? Keyboard.POSITIVE_COLOR : Keyboard.SECONDARY_COLOR });
-        kb.callbackButton({ label: '➖ Отрицат.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'neg', author: authorId }, color: repType === 'neg' ? Keyboard.NEGATIVE_COLOR : Keyboard.SECONDARY_COLOR });
+    
+    if (isMain) {
+        // Главное меню (макс 6 кнопок)
+        kb.callbackButton({ label: '✨ Лиги', payload: { cmd: 'top_menu', type: 'level', scope, author: authorId, isMain: false }, color: type === 'level' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.callbackButton({ label: '⚔️ Дуэли', payload: { cmd: 'top_menu', type: 'duels', scope, author: authorId, isMain: false }, color: type === 'duels' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
         kb.row();
+        kb.callbackButton({ label: '🇮🇹 Репутация', payload: { cmd: 'top_menu', type: 'rep', scope, repType, author: authorId, isMain: false }, color: type === 'rep' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.callbackButton({ label: '🔢 Сообщения', payload: { cmd: 'top_menu', type: 'msgs', scope, author: authorId, isMain: false }, color: type === 'msgs' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.row();
+        kb.callbackButton({ label: '🎁 Бонус', payload: { cmd: 'top_menu', type: 'bonus', scope, author: authorId, isMain: false }, color: type === 'bonus' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.callbackButton({ label: '🪙 Монетки', payload: { cmd: 'top_menu', type: 'coins', scope, author: authorId, isMain: false }, color: type === 'coins' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+    } else {
+        // Внутри раздела
+        if (type === 'rep') {
+            kb.callbackButton({ label: '➕ Положит.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'pos', author: authorId, isMain: false }, color: repType === 'pos' ? Keyboard.POSITIVE_COLOR : Keyboard.SECONDARY_COLOR });
+            kb.callbackButton({ label: '➖ Отрицат.', payload: { cmd: 'top_menu', type: 'rep', scope, repType: 'neg', author: authorId, isMain: false }, color: repType === 'neg' ? Keyboard.NEGATIVE_COLOR : Keyboard.SECONDARY_COLOR });
+            kb.row();
+        }
+        kb.callbackButton({ label: '🌍 Общее', payload: { cmd: 'top_menu', type, scope: 'global', repType, author: authorId, isMain: false }, color: scope === 'global' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.callbackButton({ label: '👥 В беседе', payload: { cmd: 'top_menu', type, scope: 'chat', repType, author: authorId, isMain: false }, color: scope === 'chat' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
+        kb.row();
+        kb.callbackButton({ label: '🔙 Назад', payload: { cmd: 'top_menu', type: 'msgs', scope: 'chat', author: authorId, isMain: true }, color: Keyboard.SECONDARY_COLOR });
     }
-    kb.callbackButton({ label: '🔙 Назад', payload: { cmd: 'top_menu', type: 'msgs', scope: 'chat', author: authorId }, color: Keyboard.SECONDARY_COLOR });
     return kb.toString();
 };
 
@@ -452,7 +452,7 @@ async function generateTopText(type, scope, repType, rank, peerId) {
         title += `${emojis[i]} ${name} - ${val}\n`;
     }
     return title;
-            }
+                }
 // ===== ОБРАБОТКА СООБЩЕНИЙ =====
 vk.updates.on('message_new', async (message) => {
     if (message.isOutbox || message.senderId < 0) return;
@@ -519,21 +519,16 @@ vk.updates.on('message_new', async (message) => {
                 const comp = await dbGet("SELECT * FROM complaints WHERE id = ?", [compId]);
                 if (!comp) return await message.reply("❌ Жалоба не найдена.");
 
-                // Имитируем команду от имени админа
                 let cmdText = text.trim();
                 if (!cmdText.startsWith('/')) cmdText = '/' + cmdText;
-                // Добавляем ID нарушителя в конец, чтобы бот понял, кого наказывать, если не указан
                 if (!cmdText.includes('@') && !cmdText.includes('id')) cmdText += ` @id${comp.target_id}`;
 
-                // Создаем фейковое сообщение для обработки
                 const fakeMessage = Object.assign(Object.create(Object.getPrototypeOf(message)), message);
                 fakeMessage.text = cmdText;
                 fakeMessage.isChat = true;
                 fakeMessage.peerId = Number(comp.chat_id);
                 fakeMessage.senderId = userId;
 
-                // Передаем управление в основной обработчик (вызываем его вручную)
-                // ВАЖНО: В реальном коде мы бы использовали vk.updates.handleUpdate, но тут мы просто эмулируем
                 try {
                     await vk.updates.handleUpdate({
                         type: 'message_new',
@@ -759,7 +754,6 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
-        // ===== ИСПРАВЛЕНИЕ: ГБАН (ПРАВИЛЬНЫЙ ВЫЗОВ КИКА) =====
         if (cmdWord === 'gban') {
             if (userId !== ADMIN_ID && userRole !== 'Разработчик') return await message.reply("❌ Только для владельца/разработчика.");
             const { targetId, reason } = await getTargetAndReason(message, 'gban');
@@ -1492,17 +1486,17 @@ vk.updates.on('message_new', async (message) => {
                 
                 await dbRun("REPLACE INTO chat_bans (user_id, peer_id, reason, until) VALUES (?, ?, ?, ?)", [String(targetId), String(peerId), reason, 0]);
                 
-                let kickSuccess = false;
+                // Пытаемся исключить
                 try { 
                     await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); 
-                    kickSuccess = true;
-                } catch(e) { console.log("Ошибка кика:", e.message); }
-                
-                if (kickSuccess) {
+                    // Если ошибки нет, значит кикнули
                     try { await vk.api.messages.send({ peer_id: peerId, message: `🚫 Пользователь ${await getFullName(targetId)} находится в блокировке в данной беседе.\nПричина: ${reason}`, random_id: 0, disable_mentions: 1 }); } catch(e) {}
                     return await message.reply(`✅ Игрок ${await getFullName(targetId)} успешно забанен и исключен из беседы!`);
-                } else {
-                    return await message.reply(`⚠️ Игрок добавлен в бан-лист, но не исключен (возможно, нет прав или он уже вышел).`);
+                } catch(e) {
+                    // Если ВК выдал ошибку (например, пользователь уже вышел)
+                    console.log("Ошибка кика (возможно уже вышел):", e.message);
+                    try { await vk.api.messages.send({ peer_id: peerId, message: `🚫 Пользователь ${await getFullName(targetId)} добавлен в блокировку.\nПричина: ${reason}`, random_id: 0, disable_mentions: 1 }); } catch(e2) {}
+                    return await message.reply(`✅ Игрок ${await getFullName(targetId)} забанен (запись в базе создана).`);
                 }
             }
 
@@ -1937,13 +1931,18 @@ vk.updates.on('message_event', async (context) => {
         // ================= ТОП =================
         if (payload.cmd === 'top_menu' || payload.cmd === 'top_back') {
             if (String(userId) !== String(payload.author)) return await safeAnswer({ type: 'show_snackbar', text: '❌ Чужое меню!' });
-            let type = payload.type || 'msgs'; let scope = payload.scope || 'chat'; let repType = payload.repType || 'pos';
-            if (payload.cmd === 'top_back') { type = 'msgs'; scope = 'chat'; }
+            
+            let type = payload.type || 'msgs'; 
+            let scope = payload.scope || 'chat'; 
+            let repType = payload.repType || 'pos';
+            let isMain = payload.isMain !== undefined ? payload.isMain : false;
+
+            if (payload.cmd === 'top_back') { type = 'msgs'; scope = 'chat'; isMain = true; }
 
             try {
                 const title = await generateTopText(type, scope, repType, '', peerId);
                 await safeAnswer();
-                const kb = getTopKb(payload.author, type, scope, repType);
+                const kb = getTopKb(payload.author, type, scope, repType, isMain);
 
                 if (context.peerId === context.userId) {
                     return await vk.api.messages.send({ peer_id: peerId, message: title, keyboard: kb, random_id: 0 });
@@ -2208,15 +2207,17 @@ vk.updates.on('chat_invite_user', async (context) => {
                 await dbRun("DELETE FROM blacklist WHERE user_id = ?", [String(context.memberId)]);
             } else {
                 try { 
-                    // Сначала отправляем сообщение (пока он в чате)
                     let timeStr = globalBan.until === 0 ? "навсегда" : `на ${Math.ceil((globalBan.until - Date.now()) / 86400000)} дней`;
+                    // 1. Отправляем сообщение
                     await vk.api.messages.send({ 
                         peer_id: context.peerId, 
                         message: `🚫 Пользователь ${await getFullName(context.memberId)} находится в общем списке блокировки во всех беседах ${timeStr}.\nПричина: ${globalBan.reason}`, 
                         random_id: 0, 
                         disable_mentions: 1 
                     });
-                    // Потом кикаем
+                    // 2. Ждем 2 секунды (чтобы сообщение дошло)
+                    await new Promise(r => setTimeout(r, 2000));
+                    // 3. Кикаем
                     await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID }); 
                 } catch(e) { console.log("Ошибка при кике гбана:", e.message); }
                 return;
@@ -2231,15 +2232,17 @@ vk.updates.on('chat_invite_user', async (context) => {
                 await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
             } else {
                 try {
-                    // Сначала отправляем сообщение
                     let timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дней`;
+                    // 1. Отправляем сообщение
                     await vk.api.messages.send({ 
                         peer_id: context.peerId, 
                         message: `🚫 Пользователь ${await getFullName(context.memberId)} имеет блокировку в беседе ${timeStr} по причине: ${chatBan.reason}`, 
                         random_id: 0, 
                         disable_mentions: 1 
                     });
-                    // Потом кикаем
+                    // 2. Ждем 2 секунды
+                    await new Promise(r => setTimeout(r, 2000));
+                    // 3. Кикаем
                     await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID });
                 } catch(e) { console.log("Ошибка при кике бана:", e.message); } 
                 return;
