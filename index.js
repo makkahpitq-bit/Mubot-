@@ -26,9 +26,9 @@ const dbRun = (query, params = []) => new Promise((res, rej) => db.run(query, pa
 const dbGet = (query, params = []) => new Promise((res, rej) => db.get(query, params, (e, r) => e ? rej(e) : res(r)));
 const dbAll = (query, params = []) => new Promise((res, rej) => db.all(query, params, (e, r) => e ? rej(e) : res(r)));
 
-const gameCooldowns = new Map(); // ВОЗВРАЩЕНА ПЕРЕМЕННАЯ
-const chsbNotifyCache = new Map(); // ВОЗВРАЩЕНА ПЕРЕМЕННАЯ
+const gameCooldowns = new Map(); 
 const adminStates = new Map(); 
+const chsbNotifyCache = new Map(); 
 
 // ===== ДАННЫЕ =====
 const BIZ_DATA = {
@@ -199,7 +199,73 @@ async function generateProfileImage(userId) {
         return await canvas.getBufferAsync(Jimp.MIME_PNG);
     } catch (e) { return null; }
 }
-// ===== КЛАВИАТУРЫ =====
+
+async function generateRouletteImage(number, color) {
+    try {
+        const img = await Jimp.read(ROULETTE_PHOTOS[0]);
+        const width = img.bitmap.width, height = img.bitmap.height;
+        const canvas = new Jimp(width, height + 150, 0x101010FF); canvas.composite(img, 0, 0);
+        let barColor = 0xD32F2FFF; if (color === 'black') barColor = 0x212121FF; if (color === 'green') barColor = 0x388E3CFF;
+        const bar = new Jimp(width, 150, barColor); canvas.composite(bar, 0, height);
+        try {
+            const font = await Jimp.loadFont(Jimp.FONT_SANS_128_WHITE);
+            if (font) canvas.print(font, 0, height + 10, { text: String(number), alignmentX: Jimp.HORIZONTAL_ALIGN_CENTER }, width, 140);
+        } catch(e) {}
+        return await canvas.getBufferAsync(Jimp.MIME_PNG);
+    } catch(e) { return null; }
+}
+
+function getMinesGameUI(gameId, bet, minesCount, minesArr, opened, isLoss = false, hitCell = null, name = "", balance = 0, timeLeft = 60) {
+    const totalSafe = 9 - minesCount;
+    const currentOpened = opened.length;
+    let currentMult = 1.0;
+    for (let i = 0; i < currentOpened; i++) currentMult *= (9 - i) / (9 - minesCount - i);
+    currentMult = Math.round(currentMult * 0.95 * 100) / 100;
+    const currentMoney = Math.floor(bet * currentMult);
+    let nextMult = 1.0;
+    if (currentOpened < totalSafe) {
+        for (let i = 0; i <= currentOpened; i++) nextMult *= (9 - i) / (9 - minesCount - i);
+        nextMult = Math.round(nextMult * 0.95 * 100) / 100;
+    }
+    const nextMoney = Math.floor(bet * nextMult);
+    const chance = Math.floor(((9 - minesCount - currentOpened) / (9 - currentOpened)) * 100);
+    let progressBar = "🟩".repeat(currentOpened) + "⬜".repeat(totalSafe - currentOpened);
+
+    if (isLoss) {
+        return {
+            text: `💥 БАБАХ! ПОРАЖЕНИЕ\n────────────────────\n👤 ${name} наступил(а) на мину!\n💣 Мин на поле: ${minesCount}\n✅ Успел(а) открыть: ${currentOpened}\n\n📉 Потеряно: -${bet} 💰\n😢 Не забрал(а): ${currentMoney} 💰 (x${currentMult})\n💳 Баланс: ${formatMoney(balance)} 💰\n\n💬 Бывает. Следующая будет твоей 🍀`,
+            kb: buildMinesKb(gameId, opened, minesArr, true, hitCell)
+        };
+    } else {
+        const randomPhrases = ["Выбирай клетку! Первый ход — самый волнующий 😈", "Чисто! Сапёр бы гордился 👏", "Ещё немного, и можно забирать 💸", "Осторожно, мины рядом... 💣", "Фортуна улыбается тебе 😉"];
+        const phrase = currentOpened === 0 ? randomPhrases[0] : randomPhrases[Math.floor(Math.random() * (randomPhrases.length - 1)) + 1];
+        return {
+            text: `💣 МИНЫ\n────────────────────\n👤 ${name}\n💵 Ставка: ${bet} | 💣 Мин: ${minesCount}\n\n${progressBar} ${currentOpened}/${totalSafe}\n📈 Сейчас: x${currentMult.toFixed(2)} → ${currentMoney} 💰\n🎯 Следующая: x${nextMult.toFixed(2)} → ${nextMoney} 💰\n🍀 Шанс безопасной клетки: ${chance}%\n⏱ Осталось: ${timeLeft} сек.\n\n💬 ${phrase}`,
+            kb: buildMinesKb(gameId, opened, minesArr, false, null, currentMoney)
+        };
+    }
+}
+
+function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = null, currentMoney = 0) {
+    const kb = Keyboard.builder().inline();
+    for (let i = 1; i <= 9; i++) {
+        if (isGameOver) {
+            if (i === hitCell) kb.callbackButton({ label: '💥', payload: { cmd: 'none' }, color: Keyboard.NEGATIVE_COLOR });
+            else if (mines.includes(i)) kb.callbackButton({ label: '💣', payload: { cmd: 'none' }, color: Keyboard.NEGATIVE_COLOR });
+            else if (opened.includes(i)) kb.callbackButton({ label: '✅', payload: { cmd: 'none' }, color: Keyboard.POSITIVE_COLOR });
+            else kb.callbackButton({ label: '⬜', payload: { cmd: 'none' }, color: Keyboard.SECONDARY_COLOR });
+        } else {
+            if (opened.includes(i)) kb.callbackButton({ label: '✅', payload: { cmd: 'none' }, color: Keyboard.POSITIVE_COLOR });
+            else kb.callbackButton({ label: '❓', payload: { cmd: 'mines_click', gameId: String(gameId), cell: String(i) }, color: Keyboard.SECONDARY_COLOR });
+        }
+        if (i % 3 === 0) kb.row();
+    }
+    if (!isGameOver && currentMoney > 0 && opened.length > 0) {
+        kb.callbackButton({ label: `💰 Забрать ${currentMoney}`, payload: { cmd: 'mines_cashout', gameId: String(gameId) }, color: Keyboard.SECONDARY_COLOR });
+
+    return kb.toString();
+    }
+    // ===== КЛАВИАТУРЫ =====
 
 const mainLsKb = Keyboard.builder()
     .callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR })
@@ -233,7 +299,6 @@ const getMinesCountKb = (gameId) => {
     return kb.toString();
 };
 
-// ИСПРАВЛЕННЫЙ ТОП (КНОПКИ ПОЛОЖ/ОТРИЦ И ОБЩЕЕ/В БЕСЕДЕ)
 const getTopKb = (authorId, type = 'msgs', scope = 'chat', repType = 'pos') => {
     const kb = Keyboard.builder().inline();
     kb.callbackButton({ label: '💰 Монеты', payload: { cmd: 'top_menu', type: 'coins', scope, author: authorId }, color: type === 'coins' ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR });
@@ -349,7 +414,6 @@ const getHelpBackKb = () => {
     return Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
 };
 
-// ===== ФУНКЦИЯ ГЕНЕРАЦИИ ТОПА (ИСПРАВЛЕНА) =====
 async function generateTopText(type, scope, repType, rank, peerId) {
     let orderBy = "balance DESC", filter = "balance > 0", titleType = "";
     if (type === 'level') { orderBy = "level DESC, xp DESC"; titleType = "по уровням"; }
@@ -397,7 +461,6 @@ vk.updates.on('message_new', async (message) => {
         const peerId = message.peerId;
         const isLs = peerId === userId;
 
-        // Проверка состояний
         if (adminStates.has(userId)) {
             const state = adminStates.get(userId);
             
@@ -508,7 +571,14 @@ vk.updates.on('message_new', async (message) => {
                     await dbRun("UPDATE reports SET status = 'answered', reply_text = ? WHERE id = ?", [replyText, reportId]);
                     const replyKb = getReportRateKb(reportId);
                     const replyMsg = `📩 Ответ от Администрации:\n\n${replyText}\n\n👇 Оцените работу:`;
-                    try { await vk.api.messages.send({ peer_id: report.reporter_id, message: replyMsg, keyboard: replyKb.toString(), random_id: 0 }); } catch(e) {}
+                    try { 
+                        // ОТПРАВЛЯЕМ ОТВЕТ В БЕСЕДУ (если есть chat_id)
+                        if (report.chat_id && report.chat_id > 0) {
+                            await vk.api.messages.send({ peer_id: report.chat_id, message: replyMsg, keyboard: replyKb.toString(), random_id: 0 });
+                        } else {
+                            await vk.api.messages.send({ peer_id: report.reporter_id, message: replyMsg, keyboard: replyKb.toString(), random_id: 0 });
+                        }
+                    } catch(e) {}
                 }
                 return await message.reply("✅ Ответ отправлен.");
             }
@@ -557,7 +627,6 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
-        // ФИКС МУТА: если игрок замучен, удаляем все его сообщения в этой беседе
         if (message.isChat && userId !== ADMIN_ID) {
             const activeMute = await dbGet("SELECT mute_until FROM mutes WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
             if (activeMute) {
@@ -603,8 +672,6 @@ vk.updates.on('message_new', async (message) => {
             if (kb) p.keyboard = kb;
             return p;
         };
-
-        // ================= НАЧАЛО КОМАНД =================
 
         if (cmdWord === 'start' || cmdWord === 'начать') {
             if (isLs) return await message.reply("👋 Привет! Выбери действие:", replyParams(mainLsKb));
@@ -1687,6 +1754,7 @@ vk.updates.on('message_new', async (message) => {
         try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
     }
 });
+                         
 // ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
 vk.updates.on('message_event', async (context) => {
     let answered = false;
@@ -1709,40 +1777,86 @@ vk.updates.on('message_event', async (context) => {
             if (payload.action === 'roulette') return await vk.api.messages.send({ peer_id: peerId, message: "Для создания игры рулетка напишите команду затем цвет красное/черное чет/нечет ставка\nНапример: /рулетка красное 3000", random_id: 0 });
             if (payload.action === 'profile') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /профиль", random_id: 0 });
             if (payload.action === 'top') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /топ", random_id: 0 });
+            if (payload.action === 'help') {
+                if (context.peerId === context.userId) {
+                    return await vk.api.messages.send({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), random_id: 0 });
+                } else {
+                    return await vk.api.messages.edit({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), conversation_message_id: context.conversationMessageId });
+                }
+            }
         }
 
-        // ================= ПОДДЕРЖКА (СВЯЗЬ С АДМИН) =================
+        // ================= HELP =================
+        if (payload.cmd === 'help_start') {
+            await safeAnswer();
+            if (context.peerId === context.userId) {
+                return await vk.api.messages.send({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), random_id: 0 });
+            } else {
+                return await vk.api.messages.edit({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), conversation_message_id: context.conversationMessageId });
+            }
+        }
+
+        if (payload.cmd === 'help_menu') {
+            await safeAnswer();
+            let msg = "";
+            if (payload.section === 'games') msg = "🎮 Игры:\n/мины (ставка)\n/рулетка (цвет ставка)\n/краш (множитель ставка)\n/монетка (сторона ставка)\n/кубик (1-6 ставка)\n/стакан (1-3 ставка)\n/дрим (1-5 ставка)\n/автомат (ставка)\n/блэкджек (ставка)\n/фортуна";
+            if (payload.section === 'eco') msg = "💼 Экономика:\n/работа\n/бизнесы\n/купитьбиз (название)\n/мойбизнес\n/вывести\n/слитьбиз\n/бонус\n/transfer (сумма) [ответом]\n/duel (ставка)\n/машины\n/купить машина (название)\n/sellcar (название)\n/купитьсим (4 цифры)\n/слитьсим";
+            if (payload.section === 'profile') msg = "👤 Профиль:\n/профиль\n/топ\n/rep + [ответом/@ник]\n/rep - [ответом/@ник]\n/premium\n/ping\n/мои тачки\n/ревард\n/chatid\n/id";
+            if (payload.section === 'reports') msg = "📩 Жалобы:\n/жалоба [причина] (ответом на сообщение)\n/report (текст)";
+            if (payload.section === 'org') msg = "🏛️ Орг/Страны:\n/организации\n/страны\n/вступить (название)\n/покинуть (выйти из орг/страны)";
+            if (payload.section === 'winter') msg = "❄️ ЗИМНИЙ ИВЕНТ ❄️\n\n🎁 Ивент:\n/event\n/открыть кейс зимний\n/открыть кейс особый\n/мои кейсы";
+            
+            if (payload.section === 'houses') {
+                let txt = "🏠 ДОМА\n";
+                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
+                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'house'", [d.name]);
+                    txt += `📍 ${d.name} (${c.c}/20)\n`;
+                }
+                msg = txt + "\n💡 купить дом топ [№] [Локация]";
+            }
+            
+            if (payload.section === 'garages') {
+                let txt = "🏘️ ГАРАЖИ\n";
+                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
+                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'garage'", [d.name]);
+                    txt += `📍 ${d.name} (${c.c}/20)\n`;
+                }
+                msg = txt + "\n💡 купить гараж топ [№] [Локация]";
+            }
+            
+            if (context.peerId === context.userId) {
+                return await vk.api.messages.send({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), random_id: 0 });
+            } else {
+                return await vk.api.messages.edit({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), conversation_message_id: context.conversationMessageId });
+            }
+        }
+
+        // ================= ПОДДЕРЖКА =================
         if (payload.cmd === 'support_start') {
             await safeAnswer();
-            return await vk.api.messages.edit({ 
-                peer_id: peerId, 
-                message: "📩 Связь с администрацией\n\nВыберите действие:", 
-                keyboard: supportMenuKb.toString(), 
-                conversation_message_id: context.conversationMessageId 
-            });
+            if (context.peerId === context.userId) {
+                return await vk.api.messages.send({ peer_id: peerId, message: "📩 Связь с администрацией\n\nВыберите действие:", keyboard: supportMenuKb.toString(), random_id: 0 });
+            } else {
+                return await vk.api.messages.edit({ peer_id: peerId, message: "📩 Связь с администрацией\n\nВыберите действие:", keyboard: supportMenuKb.toString(), conversation_message_id: context.conversationMessageId });
+            }
         }
 
         if (payload.cmd === 'support_write') {
             await safeAnswer();
             adminStates.set(userId, 'support_wait');
-            return await vk.api.messages.send({ 
-                peer_id: peerId, 
-                message: "✍️ Напишите вашу проблему одним сообщением. Оно будет отправлено администрации.", 
-                random_id: 0 
-            });
+            return await vk.api.messages.send({ peer_id: peerId, message: "✍️ Напишите вашу проблему одним сообщением. Оно будет отправлено администрации.", random_id: 0 });
         }
 
         if (payload.cmd === 'support_back') {
             await safeAnswer();
-            return await vk.api.messages.edit({ 
-                peer_id: peerId, 
-                message: "👋 Привет! Выбери действие:", 
-                keyboard: mainLsKb.toString(), 
-                conversation_message_id: context.conversationMessageId 
-            });
+            if (context.peerId === context.userId) {
+                return await vk.api.messages.send({ peer_id: peerId, message: "👋 Привет! Выбери действие:", keyboard: mainLsKb.toString(), random_id: 0 });
+            } else {
+                return await vk.api.messages.edit({ peer_id: peerId, message: "👋 Привет! Выбери действие:", keyboard: mainLsKb.toString(), conversation_message_id: context.conversationMessageId });
+            }
         }
 
-        // ================= МОИ ТАЧКИ / РЕВАРД =================
+        // ================= МОИ ТАЧКИ =================
         if (payload.cmd === 'my_cars') {
             await safeAnswer();
             const u = await dbGet("SELECT cars FROM users WHERE user_id = ?", [String(userId)]);
@@ -1758,7 +1872,7 @@ vk.updates.on('message_event', async (context) => {
             return await vk.api.messages.send({ peer_id: peerId, message: `🏘️ Ваш гараж: ${garage.location} (Т${garage.tier})`, random_id: 0 });
         }
 
-        // ================= СИСТЕМА ЖАЛОБ =================
+        // ================= ЖАЛОБЫ =================
         if (payload.cmd === 'complaint_take') {
             const comp = await dbGet("SELECT * FROM complaints WHERE id = ?", [payload.id]);
             if (!comp || comp.status !== 'pending') return await safeAnswer({ type: 'show_snackbar', text: '❌ Жалоба уже рассмотрена или взята другим модератором.' });
@@ -1771,12 +1885,11 @@ vk.updates.on('message_event', async (context) => {
             const modRole = roleRow ? roleRow.role : 'Модератор';
             try { await vk.api.messages.send({ peer_id: comp.chat_id, message: `⚖️ Жалоба №${payload.id} взята на рассмотрение ${modRole}ом ${await getFullName(userId)}.`, random_id: 0 }); } catch(e) {}
             
-            return await vk.api.messages.edit({ 
-                peer_id: peerId, 
-                message: `Вы взяли жалобу №${payload.id} на рассмотрение.\n\nНарушитель: ${await getFullName(comp.target_id)}\nПричина: ${comp.reason}\nСодержимое: «${comp.content}»\n\nВыберите действие:`, 
-                keyboard: actionKb, 
-                conversation_message_id: context.conversationMessageId 
-            });
+            if (context.peerId === context.userId) {
+                return await vk.api.messages.send({ peer_id: peerId, message: `Вы взяли жалобу №${payload.id} на рассмотрение.\n\nНарушитель: ${await getFullName(comp.target_id)}\nПричина: ${comp.reason}\nСодержимое: «${comp.content}»\n\nВыберите действие:`, keyboard: actionKb, random_id: 0 });
+            } else {
+                return await vk.api.messages.edit({ peer_id: peerId, message: `Вы взяли жалобу №${payload.id} на рассмотрение.\n\nНарушитель: ${await getFullName(comp.target_id)}\nПричина: ${comp.reason}\nСодержимое: «${comp.content}»\n\nВыберите действие:`, keyboard: actionKb, conversation_message_id: context.conversationMessageId });
+            }
         }
 
         if (payload.cmd === 'complaint_punish') {
@@ -1786,11 +1899,7 @@ vk.updates.on('message_event', async (context) => {
             
             await safeAnswer();
             adminStates.set(userId, `complaint_punish_${payload.id}`);
-            return await vk.api.messages.send({ 
-                peer_id: peerId, 
-                message: `Введите команду наказания для нарушителя (без указания @ника).\n\nПример: /mute 30 2.4\nДоступные: /mute [мин] [причина], /kick [причина], /ban [дней] [причина]`, 
-                random_id: 0 
-            });
+            return await vk.api.messages.send({ peer_id: peerId, message: `Введите команду наказания для нарушителя (без указания @ника).\n\nПример: /mute 30 2.4\nДоступные: /mute [мин] [причина], /kick [причина], /ban [дней] [причина]`, random_id: 0 });
         }
 
         if (payload.cmd === 'complaint_close_start') {
@@ -1803,7 +1912,7 @@ vk.updates.on('message_event', async (context) => {
             return await vk.api.messages.send({ peer_id: peerId, message: `✍️ Напишите причину закрытия жалобы №${payload.id}:`, random_id: 0 });
         }
 
-        // ================= ТОРГОВЛЯ (ДОМ / ГАРАЖ) =================
+        // ================= ТОРГОВЛЯ =================
         if (payload.cmd === 'trade_accept') {
             const trade = await dbGet("SELECT * FROM trades WHERE id = ?", [payload.trade_id]);
             if (!trade || trade.status !== 'pending') return await safeAnswer({ type: 'show_snackbar', text: '❌ Сделка уже неактуальна.' });
