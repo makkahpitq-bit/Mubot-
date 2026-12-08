@@ -616,7 +616,6 @@ vk.updates.on('message_new', async (message) => {
             return await message.reply(`✅ Пользователь ${await getFullName(targetId)} забанен глобально.\nИсключен из ${kickedCount} бесед.\nПричина: ${finalReason}`);
         }
 
-        // ===== НОВАЯ КОМАНДА /kickb (КИК БОТА) =====
         if (cmdWord === 'kickb') {
             if (userId !== ADMIN_ID && userRole !== 'Разработчик') return await message.reply("❌ Только для владельца/разработчика.");
             if (!message.isChat) return await message.reply("❌ Только в беседе.");
@@ -632,7 +631,7 @@ vk.updates.on('message_new', async (message) => {
                 await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: -GROUP_ID, group_id: GROUP_ID });
                 return await message.reply(`✅ Бот успешно исключен из беседы.`);
             } catch(e) {
-                return await message.reply(`⚠️ Не удалось исключить бота (возможно, у него есть права).`);
+                return await message.reply(`⚠️ Не удалось исключить бота.`);
             }
         }
 
@@ -815,7 +814,6 @@ vk.updates.on('message_new', async (message) => {
             }
         }
 
-        // ===== ОТКРЫТЬ КЕЙС (ПАЧКОЙ ДО 10) =====
         if (cmdWord === 'открыть') {
             const caseName = parts.slice(1).join(' ').toLowerCase().trim();
             let amount = 1;
