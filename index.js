@@ -124,8 +124,7 @@ async function generateProfileImage(userId) {
 
 async function generateRouletteImage(number, color) {
     try {
-        const img = await Jimp.read(ROULETTE_PHOTOS[0]);
-        const width = img.bitmap.width, height = img.bitmap.height;
+        const img = await Jimp.read(ROULETTE_PHOTOS[0]); const width = img.bitmap.width, height = img.bitmap.height;
         // Создаем новое изображение только с нужным цветом полосы
         let barColor = 0xD32F2FFF; if (color === 'black') barColor = 0x212121FF; if (color === 'green') barColor = 0x388E3CFF;
         const canvas = new Jimp(width, 200, barColor);
@@ -158,7 +157,8 @@ function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = 
 } 
 
 // ===== КЛАВИАТУРЫ =====
-const mainLsKb = Keyboard.builder().callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR }).row().callbackButton({ label: '👤 Профиль', payload: { cmd: 'main_menu', action: 'profile' }, color: Keyboard.SECONDARY_COLOR }).callbackButton({ label: '🚗 Мои тачки', payload: { cmd: 'my_cars' }, color: Keyboard.SECONDARY_COLOR }).row().callbackButton({ label: '📖 Команды', payload: { cmd: 'main_menu', action: 'help' }, color: Keyboard.SECONDARY_COLOR });
+// ИСПРАВЛЕНИЕ: Кнопка "Мои тачки" перенесена в профиль. В главном меню её нет.
+const mainLsKb = Keyboard.builder().callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR }).row().callbackButton({ label: '👤 Профиль', payload: { cmd: 'main_menu', action: 'profile' }, color: Keyboard.SECONDARY_COLOR }).callbackButton({ label: '📖 Команды', payload: { cmd: 'main_menu', action: 'help' }, color: Keyboard.SECONDARY_COLOR });
 const supportMenuKb = Keyboard.builder().inline().callbackButton({ label: '✍️ Написать', payload: { cmd: 'support_write' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🔙 Назад', payload: { cmd: 'support_back' }, color: Keyboard.SECONDARY_COLOR });
 const getWorkKb = () => { return Keyboard.builder().inline().callbackButton({ label: '🎣 Рыбалка', payload: { cmd: 'work_do', type: 'Рыбалка' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🚕 Такси', payload: { cmd: 'work_do', type: 'Такси' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🔫 Охота', payload: { cmd: 'work_do', type: 'Охота' }, color: Keyboard.POSITIVE_COLOR }).toString(); };
 const getMinesCountKb = (gameId) => { const kb = Keyboard.builder().inline(); let count = 0; for (let i = 2; i <= 8; i++) { kb.callbackButton({ label: `${i} 💣`, payload: { cmd: 'mines_set', gameId: String(gameId), count: String(i) }, color: Keyboard.SECONDARY_COLOR }); count++; if (count % 4 === 0 && i !== 8) kb.row(); } return kb.toString(); };
@@ -213,7 +213,7 @@ async function generateTopText(type, scope, repType, rank, peerId) {
         title += `${emojis[i]} ${name} - ${val}\n`;
     }
     return title;
-}
+        }
 // ===== ОБРАБОТКА СООБЩЕНИЙ =====
 vk.updates.on('message_new', async (message) => {
     if (message.isOutbox || message.senderId < 0) return;
@@ -223,6 +223,13 @@ vk.updates.on('message_new', async (message) => {
         const userId = message.senderId;
         const peerId = message.peerId;
         const isLs = peerId === userId;
+
+        // ИСПРАВЛЕНИЕ: Функция replyParams объявлена в самом начале
+        const replyParams = (kb = undefined) => {
+            const p = { disable_mentions: 1 };
+            if (kb) p.keyboard = kb;
+            return p;
+        };
 
         // ===== ПРОВЕРКА ПРАВ АДМИНА У БОТА (ТОЛЬКО В БЕСЕДАХ) =====
         let botIsAdmin = true;
@@ -428,12 +435,6 @@ vk.updates.on('message_new', async (message) => {
         const isPremium = userRow.premium_until > Date.now();
         const userRole = (await dbGet("SELECT role FROM staff WHERE user_id = ?", [String(userId)]))?.role || 'Игрок';
 
-        const replyParams = (kb = undefined) => {
-            const p = { disable_mentions: 1 };
-            if (kb) p.keyboard = kb;
-            return p;
-        };
-
         if (cmdWord === 'start' || cmdWord === 'начать') {
             if (isLs) return await message.reply("👋 Привет! Выбери действие:", replyParams(mainLsKb));
             return await message.reply("✅ Бот активирован! Пиши /help.", replyParams());
@@ -517,6 +518,7 @@ vk.updates.on('message_new', async (message) => {
             return await message.reply(`✅ У игрока ${await getFullName(targetId)} обнулено: ${resetMsg.join(', ')}.`);
         }
 
+        // ===== ИСПРАВЛЕНИЕ: КД НА РЕПОРТЫ =====
         if (cmdWord === 'жалоба') {
             if (!message.hasReplyMessage) return await message.reply("❌ Чтобы подать жалобу, ответьте на сообщение нарушителя и напишите:\n/жалоба [причина]", replyParams());
             const targetId = message.replyMessage.senderId;
@@ -524,8 +526,11 @@ vk.updates.on('message_new', async (message) => {
             const content = message.replyMessage.text || "Сообщение без текста";
             if (targetId === userId) return await message.reply("❌ Нельзя пожаловаться на самого себя.", replyParams());
             if (targetId < 0) return await message.reply("❌ Нельзя пожаловаться на бота или сообщество.", replyParams());
-            const existing = await dbGet("SELECT id FROM complaints WHERE msg_id = ? AND status = 'pending'", [message.replyMessage.id]);
-            if (existing) return await message.reply("❌ На это сообщение уже подана жалоба, она ожидает рассмотрения.", replyParams());
+            
+            // Проверка КД
+            const pendingComp = await dbGet("SELECT id FROM complaints WHERE reporter_id = ? AND status = 'pending'", [String(userId)]);
+            if (pendingComp) return await message.reply("❌ У вас уже есть активная жалоба. Дождитесь ответа модератора!", replyParams());
+
             const c = await dbRun("INSERT INTO complaints (reporter_id, target_id, reason, chat_id, msg_id, content) VALUES (?, ?, ?, ?, ?, ?)", [String(userId), String(targetId), reason, String(peerId), message.replyMessage.id, content]);
             const compId = c.lastID;
             const compKb = getComplaintKb(compId);
@@ -747,7 +752,6 @@ vk.updates.on('message_new', async (message) => {
             const houseData = await dbGet("SELECT location, tier FROM properties WHERE owner_id = ? AND type = 'house' LIMIT 1", [String(profileId)]);
             const garageData = await dbGet("SELECT location, tier FROM properties WHERE owner_id = ? AND type = 'garage' LIMIT 1", [String(profileId)]);
             const bizData = await dbGet("SELECT biz_name FROM businesses WHERE user_id = ?", [String(profileId)]);
-            // Убрали отображение машин из текста профиля, так как они теперь по кнопке
             const premStr = pIsPremium ? `До ${new Date(pUser.premium_until).toLocaleDateString('ru-RU')}` : "Нет";
             const bizStr = bizData ? bizData.biz_name : "Нет";
             const scRow = await dbGet("SELECT count FROM special_cases WHERE user_id = ?", [String(profileId)]);
@@ -1716,7 +1720,7 @@ vk.updates.on('message_new', async (message) => {
         try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
     }
 });
-// ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
+                    // ===== ОБРАБОТКА НАЖАТИЙ НА КНОПКИ (CALLBACK) =====
 vk.updates.on('message_event', async (context) => {
     let answered = false;
     const safeAnswer = async (params) => {
@@ -1737,9 +1741,8 @@ vk.updates.on('message_event', async (context) => {
             return await safeAnswer({ type: 'show_snackbar', text: '❌ Это меню другого игрока!' });
         }
 
-        // ===== АКТИВАЦИЯ БОТА (ТОЛЬКО ДЛЯ АДМИНОВ) =====
+        // ===== АКТИВАЦИЯ БОТА =====
         if (payload.cmd === 'activate_bot') {
-            // Проверка, является ли нажавший администратором беседы
             let isAdmin = false;
             if (context.peerId !== context.userId) {
                 try {
@@ -1749,12 +1752,10 @@ vk.updates.on('message_event', async (context) => {
                 } catch(e) {}
             }
             
-            // Если это не админ и не сам создатель бота
-            if (!isAdmin && userId !== ADMIN_ID) {
+            if (context.peerId !== context.userId && !isAdmin && userId !== ADMIN_ID) {
                 return await safeAnswer({ type: 'show_snackbar', text: '❌ Ошибка: вы не можете активировать бота, у вас недостаточно прав!' });
             }
 
-            // Если это админ, но у бота нет прав
             let botHasRights = false;
             if (context.peerId !== context.userId) {
                 try {
@@ -1768,7 +1769,6 @@ vk.updates.on('message_event', async (context) => {
                 return await safeAnswer({ type: 'show_snackbar', text: '❌ Ошибка: проверьте, есть ли у бота админка, и попробуйте снова!' });
             }
 
-            // Успешная активация
             await safeAnswer({ type: 'show_snackbar', text: '✅ Бот успешно активирован!' });
             
             try {
@@ -1776,7 +1776,7 @@ vk.updates.on('message_event', async (context) => {
                     peer_id: context.peerId,
                     message: "Бот успешно активирован ✅ напишите /help чтобы ознакомиться со всеми командами!",
                     conversation_message_id: context.conversationMessageId,
-                    keyboard: Keyboard.builder().toString() // Убираем кнопки
+                    keyboard: Keyboard.builder().toString()
                 });
             } catch(e) {}
             return;
@@ -1792,7 +1792,10 @@ vk.updates.on('message_event', async (context) => {
             await safeAnswer();
             if (payload.action === 'work') return await vk.api.messages.send({ peer_id: peerId, message: "💼 Выберите работу:", keyboard: getWorkKb(), random_id: 0 });
             if (payload.action === 'roulette') return await vk.api.messages.send({ peer_id: peerId, message: "Для создания игры рулетка напишите команду затем цвет красное/черное чет/нечет ставка\nНапример: /рулетка красное 3000", random_id: 0 });
-            if (payload.action === 'profile') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /профиль", random_id: 0 });
+            if (payload.action === 'profile') {
+                // Отправляем запрос на профиль через основной обработчик
+                return await vk.updates.handleUpdate({ type: 'message_new', object: { message: { id: 0, date: Math.floor(Date.now() / 1000), out: 0, from_id: userId, peer_id: peerId, text: '/профиль', conversation_message_id: Math.floor(Math.random() * 1000000), is_chat: context.peerId !== context.userId } } });
+            }
             if (payload.action === 'top') return await vk.api.messages.send({ peer_id: peerId, message: "Напишите /топ", random_id: 0 });
             if (payload.action === 'help') {
                 if (context.peerId === context.userId) {
@@ -1878,11 +1881,11 @@ vk.updates.on('message_event', async (context) => {
             await safeAnswer();
             const u = await dbGet("SELECT cars FROM users WHERE user_id = ?", [String(userId)]);
             const carsArr = JSON.parse(u?.cars || '[]');
-            if (carsArr.length === 0) return await vk.api.messages.send({ peer_id: peerId, message: "🚗 У вас нет машин в автопарке.", random_id: 0 });
             
-            // Кнопка "Назад" в профиль
+            // Кнопка Назад в профиль
             const backKb = Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'main_menu', action: 'profile' }, color: Keyboard.SECONDARY_COLOR });
             
+            if (carsArr.length === 0) return await vk.api.messages.send({ peer_id: peerId, message: "🚗 У вас нет машин в автопарке.", keyboard: backKb.toString(), random_id: 0 });
             return await vk.api.messages.send({ peer_id: peerId, message: `🚗 Ваш Автопарк:\n\n${carsArr.join('\n')}`, keyboard: backKb.toString(), random_id: 0 });
         }
 
