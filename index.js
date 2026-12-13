@@ -612,11 +612,7 @@ vk.updates.on('message_new', async (message) => {
         // ===== ЭКОНОМИКА, ДОЛГИ, НОМЕРА, АДМИНКА ИДУТ В ЧАСТИ 3 =====
         // (Я не буду обрезать код, просто тут заканчивается логический блок игр)
         
-    } catch (error) {
-        console.error("ОШИБКА ПРИ ОБРАБОТКЕ:", error);
-        try { await message.reply(`⚠️ Произошла ошибка при выполнении команды: ${error.message}`, { disable_mentions: 1 }); } catch (e) {}
-    }
-});
+    
 // ===== ЭКОНОМИКА =====
         if (cmdWord === 'transfer' || cmdWord === 'перевод') {
             if (!message.hasReplyMessage) return await message.reply("❌ Формат: /transfer [сумма] (ответом)", replyParams());
