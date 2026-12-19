@@ -205,7 +205,6 @@ async function initDB() {
 }
 initDB();
 
-// ===== ХЕЛПЕРЫ =====
 function parseAmount(str) {
     if (!str) return 0;
     str = String(str).toLowerCase().replace(/\s/g, '');
@@ -229,7 +228,6 @@ async function getFullName(userId) { if (userNameCache.has(String(userId))) { co
 function formatMoney(n) { return Number(n || 0).toLocaleString('ru-RU'); }
 function formatTimeLeft(ms) { if (ms < 0) ms = 0; const s = Math.floor(ms/1000); return `${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor((s%3600)/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; }
 
-// Получить тип бизнеса (старое biz_name → новый biz_type)
 function getBizType(b) {
     if (b.biz_type && BUSINESS_TYPES[b.biz_type]) return b.biz_type;
     const bn = (b.biz_name || '').toLowerCase();
@@ -325,7 +323,7 @@ function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = 
     return kb.toString();
 }
 
-// ===== КЛАВИАТУРЫ (ВСЕ ≤ 6 РЯДОВ!) =====
+// ===== КЛАВИАТУРЫ (≤ 10 КНОПОК / 5 РЯДОВ) =====
 const mainLsKb = Keyboard.builder().callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR }).row().callbackButton({ label: '👤 Профиль', payload: { cmd: 'main_menu', action: 'profile' }, color: Keyboard.SECONDARY_COLOR }).callbackButton({ label: '📖 Команды', payload: { cmd: 'main_menu', action: 'help' }, color: Keyboard.SECONDARY_COLOR });
 const supportMenuKb = Keyboard.builder().inline().callbackButton({ label: '✍️ Написать', payload: { cmd: 'support_write' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🔙 Назад', payload: { cmd: 'support_back' }, color: Keyboard.SECONDARY_COLOR });
 const getWorkKb = () => Keyboard.builder().inline().callbackButton({ label: '🎣 Рыбалка', payload: { cmd: 'work_do', type: 'Рыбалка' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🚕 Такси', payload: { cmd: 'work_do', type: 'Такси' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🔫 Охота', payload: { cmd: 'work_do', type: 'Охота' }, color: Keyboard.POSITIVE_COLOR }).toString();
@@ -365,7 +363,6 @@ const getAuctionKb = (authorId) => Keyboard.builder().inline()
     .callbackButton({ label: '📦 Мои товары', payload: { cmd: 'auction_my_items', author: authorId }, color: Keyboard.POSITIVE_COLOR }).toString();
 const getAuctionBackKb = (authorId) => Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'auction_menu', author: authorId }, color: Keyboard.SECONDARY_COLOR }).toString();
 
-// Бизнесы: 6 типов — 3 ряда × 2
 const getBizTypesKb = (authorId) => Keyboard.builder().inline()
     .callbackButton({ label: '🏪 Ларьки', payload: { cmd: 'biz_shop', type: 'ларек', author: authorId }, color: Keyboard.SECONDARY_COLOR })
     .callbackButton({ label: '🏬 24/7', payload: { cmd: 'biz_shop', type: '24/7', author: authorId }, color: Keyboard.PRIMARY_COLOR }).row()
@@ -374,7 +371,6 @@ const getBizTypesKb = (authorId) => Keyboard.builder().inline()
     .callbackButton({ label: '🔧 СТО', payload: { cmd: 'biz_shop', type: 'сто', author: authorId }, color: Keyboard.NEGATIVE_COLOR })
     .callbackButton({ label: '🛠️ Техцентр', payload: { cmd: 'biz_shop', type: 'техцентр', author: authorId }, color: Keyboard.NEGATIVE_COLOR }).toString();
 
-// Локации ларьков: 5 локаций — 3 ряда + назад = 4 ряда
 const getBizLocationsKb = (authorId, type) => {
     const kb = Keyboard.builder().inline();
     const locs = BUSINESS_TYPES[type].locations;
@@ -386,7 +382,6 @@ const getBizLocationsKb = (authorId, type) => {
     return kb.toString();
 };
 
-// Банк
 const getBankKb = (authorId) => Keyboard.builder().inline()
     .callbackButton({ label: '🏠 Оплатить дом', payload: { cmd: 'bank_pay', what: 'house', author: authorId }, color: Keyboard.PRIMARY_COLOR })
     .callbackButton({ label: '🏢 Оплатить бизнес', payload: { cmd: 'bank_pay', what: 'business', author: authorId }, color: Keyboard.PRIMARY_COLOR }).row()
@@ -398,24 +393,18 @@ const getBankDaysKb = (authorId, what) => Keyboard.builder().inline()
     .callbackButton({ label: '30 дней', payload: { cmd: 'bank_days', what, days: 30, author: authorId }, color: Keyboard.POSITIVE_COLOR }).row()
     .callbackButton({ label: '🔙 Назад', payload: { cmd: 'bank_menu', author: authorId }, color: Keyboard.SECONDARY_COLOR }).toString();
 
-// ГЛАВНОЕ ИСПРАВЛЕНИЕ: getHelpKb — МАКС 5 РЯДОВ!
+// ФИКС: ровно 10 кнопок / 5 рядов
 const getHelpKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🎮 Игры', payload: { cmd: 'help_menu', section: 'games' }, color: Keyboard.PRIMARY_COLOR })
-    .callbackButton({ label: '💼 Экономика', payload: { cmd: 'help_menu', section: 'eco' }, color: Keyboard.SECONDARY_COLOR })
-    .callbackButton({ label: '🏠 Дома', payload: { cmd: 'help_menu', section: 'houses' }, color: Keyboard.SECONDARY_COLOR }).row()
-    .callbackButton({ label: '🏘️ Гаражи', payload: { cmd: 'help_menu', section: 'garages' }, color: Keyboard.SECONDARY_COLOR })
-    .callbackButton({ label: '👤 Профиль', payload: { cmd: 'help_menu', section: 'profile' }, color: Keyboard.SECONDARY_COLOR })
-    .callbackButton({ label: '📩 Жалобы', payload: { cmd: 'help_menu', section: 'reports' }, color: Keyboard.SECONDARY_COLOR }).row()
-    .callbackButton({ label: '🏛️ Орг/Страны', payload: { cmd: 'help_menu', section: 'org' }, color: Keyboard.SECONDARY_COLOR })
-    .callbackButton({ label: '❄️ Ивент', payload: { cmd: 'help_menu', section: 'winter' }, color: Keyboard.PRIMARY_COLOR })
-    .callbackButton({ label: '💳 Долги', payload: { cmd: 'help_menu', section: 'debts' }, color: Keyboard.SECONDARY_COLOR }).row()
-    .callbackButton({ label: '🚘 Номера', payload: { cmd: 'help_menu', section: 'plates' }, color: Keyboard.SECONDARY_COLOR })
+    .callbackButton({ label: '💼 Экономика', payload: { cmd: 'help_menu', section: 'eco' }, color: Keyboard.SECONDARY_COLOR }).row()
     .callbackButton({ label: '🚗 Автосалон', payload: { cmd: 'help_menu', section: 'auto' }, color: Keyboard.SECONDARY_COLOR })
     .callbackButton({ label: '🔨 Аукцион', payload: { cmd: 'help_menu', section: 'auction' }, color: Keyboard.PRIMARY_COLOR }).row()
-    .callbackButton({ label: '🏦 Банк', payload: { cmd: 'help_menu', section: 'bank' }, color: Keyboard.POSITIVE_COLOR })
     .callbackButton({ label: '🏢 Бизнесы', payload: { cmd: 'help_menu', section: 'biz' }, color: Keyboard.PRIMARY_COLOR })
-    .callbackButton({ label: '📜 Правила', payload: { cmd: 'help_menu', section: 'rules' }, color: Keyboard.SECONDARY_COLOR }).toString();
-// ↑ 5 рядов × 3 кнопки = 15 кнопок. ВК-лимит: 6 рядов. ОК!
+    .callbackButton({ label: '🏦 Банк', payload: { cmd: 'help_menu', section: 'bank' }, color: Keyboard.POSITIVE_COLOR }).row()
+    .callbackButton({ label: '🏠 Дома/Гаражи', payload: { cmd: 'help_menu', section: 'houses_garages' }, color: Keyboard.SECONDARY_COLOR })
+    .callbackButton({ label: '💳 Долги/Номера', payload: { cmd: 'help_menu', section: 'debts_plates' }, color: Keyboard.SECONDARY_COLOR }).row()
+    .callbackButton({ label: '👤 Профиль/Жалобы', payload: { cmd: 'help_menu', section: 'profile_reports' }, color: Keyboard.SECONDARY_COLOR })
+    .callbackButton({ label: '📜 Правила/Орг', payload: { cmd: 'help_menu', section: 'rules_org' }, color: Keyboard.SECONDARY_COLOR }).toString();
 
 const getHelpBackKb = () => Keyboard.builder().inline().callbackButton({ label: '🔙 Назад', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
 
@@ -833,28 +822,46 @@ const messageNewHandler = async (message) => {
             return await message.reply(`🏢 БИЗНЕСЫ\n\nВыберите тип 👇\n\n💡 Цены и доходы — в кнопках`, replyParams(getBizTypesKb(userId), true));
         }
 
+        // ФИКС: /мойбизнес в старом стиле + «Оплачен на»
         if (cmdWord === 'мойбизнес' || cmdWord === 'mybiz') {
             const bizs = await dbAll("SELECT * FROM businesses WHERE user_id = ?", [String(userId)]);
             if (bizs.length === 0) return await message.reply(`❌ У вас нет бизнесов.\n\n💡 Купить: /бизнесы`, replyParams());
-            let txt = `🏢 ВАШИ БИЗНЕСЫ (${bizs.length})\n\n`;
             const now = Date.now();
             let totalCanWithdraw = 0;
+
+            if (bizs.length === 1) {
+                const b = bizs[0];
+                const info = getBizInfo(b);
+                const earned = Math.floor((now - (b.last_income || now)) * (info.data.incomePerDay / 86400000));
+                const total = (b.balance || 0) + earned;
+                const paidLeft = b.paid_until > now ? Math.ceil((b.paid_until - now) / 86400000) : 0;
+                const paidStr = paidLeft > 0 ? `✅ Оплачен на ${paidLeft} дн.` : `⚠️ НЕ ОПЛАЧЕН`;
+                const txt = `🏢 БИЗНЕС\n👤 ${await getFullName(userId)}\n\n${info.data.name}${b.location ? ' (' + b.location + ')' : ''}\n\n💪 Уровень: ${b.level || 1}/5\n📈 Доход: ${formatMoney(info.data.incomePerDay)}$/день\n💸 Баланс: ${formatMoney(total)}$\n⏰ ${paidStr}\n🆔 ID: ${b.id}`;
+                const kb = Keyboard.builder().inline()
+                    .callbackButton({ label: '💰 Вывести', payload: { cmd: 'biz_withdraw', id: b.id, author: userId }, color: Keyboard.POSITIVE_COLOR })
+                    .callbackButton({ label: '⬆️ Повысить', payload: { cmd: 'biz_upgrade', id: b.id, author: userId }, color: Keyboard.SECONDARY_COLOR }).row()
+                    .callbackButton({ label: '🔥 Слить', payload: { cmd: 'biz_sell', id: b.id, author: userId }, color: Keyboard.NEGATIVE_COLOR })
+                    .callbackButton({ label: '🏦 Оплатить', payload: { cmd: 'bank_pay', what: 'business', author: userId }, color: Keyboard.PRIMARY_COLOR });
+                return await message.reply(txt, replyParams(kb.toString(), true));
+            }
+
+            let txt = `🏢 ВАШИ БИЗНЕСЫ (${bizs.length})\n\n`;
             for (const b of bizs) {
                 const info = getBizInfo(b);
                 const earned = Math.floor((now - (b.last_income || now)) * (info.data.incomePerDay / 86400000));
                 const total = (b.balance || 0) + earned;
                 totalCanWithdraw += total;
                 const paidLeft = b.paid_until > now ? Math.ceil((b.paid_until - now) / 86400000) : 0;
+                const paidStr = paidLeft > 0 ? `✅ Оплачен на ${paidLeft} дн.` : `⚠️ НЕ ОПЛАЧЕН`;
                 txt += `${info.data.name}${b.location ? ' (' + b.location + ')' : ''}\n`;
-                txt += `💪 Ур. ${b.level || 1}/5\n`;
-                txt += `💰 ${formatMoney(total)}$\n`;
-                txt += `${paidLeft > 0 ? `⏰ Оплачен: ${paidLeft} дн.` : '⚠️ НЕ ОПЛАЧЕН'}\n`;
+                txt += `💪 Ур. ${b.level || 1}/5 | 💰 ${formatMoney(total)}$\n`;
+                txt += `⏰ ${paidStr}\n`;
                 txt += `🆔 ID: ${b.id}\n\n`;
             }
             txt += `💵 К выводу: ${formatMoney(totalCanWithdraw)}$`;
             const kb = Keyboard.builder().inline()
                 .callbackButton({ label: `💰 Вывести всё (${formatShortMoney(totalCanWithdraw)}$)`, payload: { cmd: 'biz_withdraw_all', author: userId }, color: Keyboard.POSITIVE_COLOR }).row()
-                .callbackButton({ label: '🏦 Оплатить', payload: { cmd: 'bank_pay', what: 'business', author: userId }, color: Keyboard.PRIMARY_COLOR });
+                .callbackButton({ label: '🏦 Оплатить все', payload: { cmd: 'bank_pay', what: 'business', author: userId }, color: Keyboard.PRIMARY_COLOR });
             return await message.reply(txt, replyParams(kb.toString(), true));
         }
 
@@ -877,7 +884,6 @@ const messageNewHandler = async (message) => {
             await updateBalance(userId, totalE);
             return await message.reply(`💸 Выведено: ${formatMoney(totalE)}$`, replyParams());
         }
-
         if (cmdWord === 'слитьбиз') {
             const bizs = await dbAll("SELECT * FROM businesses WHERE user_id = ?", [String(userId)]);
             if (bizs.length === 0) return await message.reply("❌ Нет бизнесов.", replyParams());
@@ -892,7 +898,6 @@ const messageNewHandler = async (message) => {
         if (cmdWord === 'bank' || cmdWord === 'банк') {
             return await message.reply(`🏦 БАНК\n\nЧто оплатить 👇\n\n💡 15,000$ / день`, replyParams(getBankKb(userId), true));
         }
-
         if (cmdWord === 'мойдом' || cmdWord === 'myhouse') {
             const h = await dbGet("SELECT * FROM properties WHERE owner_id = ? AND type = 'house'", [String(userId)]);
             if (!h) return await message.reply("❌ У вас нет дома.", replyParams());
@@ -901,7 +906,6 @@ const messageNewHandler = async (message) => {
             const status = paidLeft > 0 ? `✅ Оплачен на ${paidLeft} дн.` : '⚠️ НЕ ОПЛАЧЕН';
             return await message.reply(`🏠 МОЙ ДОМ\n\n📍 ${h.location}\n🏆 Т${h.tier}\n\n${status}\n\n💡 /bank — оплатить`, replyParams());
         }
-
         if (cmdWord === 'мойгараж' || cmdWord === 'mygarage') {
             const g = await dbGet("SELECT * FROM properties WHERE owner_id = ? AND type = 'garage'", [String(userId)]);
             if (!g) return await message.reply("❌ У вас нет гаража.", replyParams());
@@ -1223,7 +1227,7 @@ const messageNewHandler = async (message) => {
             return await message.reply(`📜 ДОЛГИ\n\n1️⃣ Долг на указанный срок\n2️⃣ Если не вернул — кредитор к владельцу\n3️⃣ Возврат: /вернутьдолг (ответом)\n4️⃣ /моидолги\n5️⃣ /долги\n6️⃣ /датьдолг [дней] [сумма] (ответом)`, replyParams());
         }
 
-        // ===== ДОМА / ГАРАЖИ (ИСПРАВЛЕНО: занято X/20!) =====
+        // ===== ДОМА / ГАРАЖИ (занято X/20) =====
         if (cmdWord === 'дома') {
             let txt = "🏠 ДОМА\n\n"; let i = 1;
             for (const [key, data] of Object.entries(PROPERTY_DATA)) {
@@ -1327,7 +1331,6 @@ const messageNewHandler = async (message) => {
             const txt = `🎄 ПРОФИЛЬ\n👤 ${await getFullName(pid)}\n\n💰 Баланс: ${formatMoney(pb)}$\n📱 Тел: ${pu.sim_card || "Нет"}\n💎 Премиум: ${premStr}\n📊 Реп: ${pr}\n⭐ Ур: ${pu.level} (${pu.xp}/2000 XP)\n📅 Рег: ${pu.reg_date || "—"}\n👑 ${pro}\n❄️ Зимних кейсов: ${wc}\n🌟 Особых кейсов: ${spec}\n🚗 Машин: ${pc.length}/30\n🏢 Бизнесов: ${bc}\n🏠 Дом: ${hd ? hd.location + ' Т' + hd.tier : "Нет"}\n🏘️ Гараж: ${gd ? gd.location + ' Т' + gd.tier : "Нет"}\n🏛️ Орг: ${pu.org || "Нет"}\n🌍 Страна: ${pu.country || "Нет"}\n🆔 ${pid}`;
             let att = null;
             try { const pb2 = await generateProfileImage(pid); if (pb2) att = (await vk.upload.messagePhoto({ source: { value: pb2 } })).toString(); } catch(e) {}
-            // ТОЛЬКО кнопка "Мои тачки" + защита через author
             const pkb = Keyboard.builder().inline().callbackButton({ label: '🚗 Мои тачки', payload: { cmd: 'my_cars', author: pid }, color: Keyboard.PRIMARY_COLOR });
             return await message.reply({ message: txt, attachment: att || undefined, keyboard: pkb.toString(), disable_mentions: 1 });
         }
@@ -1655,7 +1658,6 @@ const messageNewHandler = async (message) => {
                 if (tq === 'all') return await message.reply("❌ /сбрось all", replyParams());
                 const { targetId } = await getTargetAndReason(message, 'обнулить');
                 if (!targetId) return await message.reply("⚠️ Укажите.", replyParams());
-                // Владелец может обнулить даже себя!
                 await dbRun("UPDATE users SET balance = 0, reputation = 0, xp = 0, level = 1, cars = '[]', reward_cars = '[]', sim_card = NULL, winter_cases = 0, bonus_streak = 0 WHERE user_id = ?", [String(targetId)]);
                 await dbRun("DELETE FROM businesses WHERE user_id = ?", [String(targetId)]);
                 await dbRun("DELETE FROM properties WHERE owner_id = ?", [String(targetId)]);
@@ -1670,7 +1672,6 @@ const messageNewHandler = async (message) => {
                 if (parts.length < 3 && !message.hasReplyMessage) return await message.reply(`💰 МИНУС\n\n📌 /minus @vk [что]\n📌 Что: репутация, номера, кейсы, бизнес, дом, гараж, машины, сим, всё`, replyParams());
                 const { targetId } = await getTargetAndReason(message, 'minus');
                 if (!targetId) return await message.reply("⚠️ Укажите.", replyParams());
-                // Владелец может минусовать даже себя!
                 const what = parts[parts.length - 1].toLowerCase();
                 let done = [];
                 if (what === 'репутация' || what === 'реп') { await dbRun("UPDATE users SET reputation = 0 WHERE user_id = ?", [String(targetId)]); done.push("репутация"); }
@@ -1921,7 +1922,6 @@ const messageNewHandler = async (message) => {
             return await message.reply(txt, replyParams());
         }
 
-        // Модератор/Админ — если команда не их
         if ((isModerator || isAdminRole) && !isOwnerOrDev) {
             const allowed = ['ban','бан','mute','мут','kick','unban','разбан','unmute','размут','жалоба','report','ahelp','help','помощь','start','начать','профиль','profile','баланс','balance','топ','top'];
             if (!allowed.includes(cmdWord)) return await message.reply(`❌ Команда недоступна.\n\n📌 Доступно: /ban, /mute, /kick + жалобы`, replyParams());
@@ -2026,6 +2026,7 @@ vk.updates.on('message_event', async (context) => {
             return await vk.api.messages.edit({ peer_id: peerId, message: "📖 Выберите раздел:", keyboard: getHelpKb(), conversation_message_id: context.conversationMessageId });
         }
 
+        // ФИКС: обработчик help_menu с новыми секциями
         if (payload.cmd === 'help_menu') {
             await safeAnswer({});
             let msg = ""; const s = payload.section;
@@ -2034,30 +2035,11 @@ vk.updates.on('message_event', async (context) => {
             if (s === 'auto') msg = `🚗 АВТОСАЛОН\n\n/автосалон — открыть\n\n3 класса:\n• Низкий (20к-1кк)\n• Средний (600к-4.2кк)\n• Высокий (9.5кк-30кк)\n\n🛒 /купить машина [название]\n💳 /sellcar [название]`;
             if (s === 'auction') msg = `🔨 АУКЦИОН\n\n/auction — открыть\n\n📌 /выставить [тип] [название] [цена]\n📌 /снять [название]\n📌 /ставка [название] [сумма]\n\n⏱ 1 час\n💰 Комиссия 5%\n\n📖 /правилааукцион`;
             if (s === 'bank') msg = `🏦 БАНК\n\n/bank — открыть\n\n💡 15,000$ / день\n\n🏠 /мойдом\n🏘️ /мойгараж\n\n⚠️ Неоплата 20 дней → аукцион`;
-            if (s === 'biz') msg = `🏢 БИЗНЕСЫ\n\n/бизнесы — магазин\n/мойбизнес — управление\n/bank — оплатить\n\n📖 /правилабизнес — подробно`;
-            if (s === 'profile') msg = `👤 ПРОФИЛЬ\n\n/профиль\n/топ\n/rep + /rep -\n/premium\n/ping\n/chatid /id\n/rewards\n/мои тачки\n/моиномера`;
-            if (s === 'reports') msg = `📩 ЖАЛОБЫ\n\n/жалоба [причина] (ответом)\n/report [текст]\n\n⚠️ 1 активный репорт\n⚠️ 3 спам-репорта → бан`;
-            if (s === 'org') msg = `🏛️ ОРГАНИЗАЦИИ/СТРАНЫ\n\n/организации\n/страны\n/вступить [название]\n/покинуть страна\n/покинуть организация`;
-            if (s === 'winter') msg = `❄️ ЗИМНИЙ ИВЕНТ\n\n/event\n/открыть кейс зимний\n/открыть кейс особый\n/мои кейсы\n\n🎁 Призы:\n50кк / 100кк / Prem 7д / 30 реп / 100 лвл / Lada priora / Grant / 50 лвл / 200кк / 20кк`;
-            if (s === 'debts') msg = `💳 ДОЛГИ\n\n/датьдолг [дней] [сумма]\n/вернутьдолг [сумма]\n/моидолги\n/долги\n/правиладолг`;
-            if (s === 'plates') msg = `🚘 НОМЕРА\n\n/купитьномера [номер] [регион]\n/надетьномера [машина] [номер]\n/снятьномера [номер]\n/моиномера\n/правиланомера`;
-            if (s === 'houses') {
-                let txt = `🏠 ДОМА\n\n`;
-                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
-                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'house'", [d.name]);
-                    txt += `📍 ${d.name} — ${formatMoney(d.housePrice)}$ (занято ${c.c}/20)\n`;
-                }
-                msg = txt + `\n💡 /купить дом топ [№] [Локация]\n💡 /sellhome\n💡 /продать дом [сумма]\n💡 /мойдом`;
-            }
-            if (s === 'garages') {
-                let txt = `🏘️ ГАРАЖИ\n\n`;
-                for (const [k, d] of Object.entries(PROPERTY_DATA)) {
-                    const c = await dbGet("SELECT COUNT(*) as c FROM properties WHERE location = ? AND type = 'garage'", [d.name]);
-                    txt += `📍 ${d.name} — ${formatMoney(d.garagePrice)}$ (занято ${c.c}/20)\n`;
-                }
-                msg = txt + `\n💡 /купить гараж топ [№] [Локация]\n💡 /sellgarage\n💡 /продать гараж [сумма]\n💡 /мойгараж`;
-            }
-            if (s === 'rules') msg = `📜 ПРАВИЛА\n\n📖 /правила\n📖 /правилаигра\n📖 /правиларепутация\n📖 /правилааукцион\n📖 /правилабизнес\n📖 /правиладолг\n📖 /правиланомера`;
+            if (s === 'biz') msg = `🏢 БИЗНЕСЫ\n\n/бизнесы — магазин\n/мойбизнес — управление\n/bank — оплатить\n\n📖 /правилабизнес`;
+            if (s === 'houses_garages') msg = `🏠 ДОМА И ГАРАЖИ\n\n/дома — список\n/гаражи — список\n/купить дом топ [№] [Локация]\n/купить гараж топ [№] [Локация]\n/sellhome — снести дом\n/sellgarage — снести гараж\n/мойдом — инфо и оплата\n/мойгараж — инфо и оплата\n\n💡 Мест: 20 в каждой локации`;
+            if (s === 'debts_plates') msg = `💳 ДОЛГИ И НОМЕРА\n\n💳 /датьдолг [дней] [сумма] (ответом)\n💸 /вернутьдолг [сумма] (ответом)\n📋 /моидолги / /долги\n📜 /правиладолг\n\n🚘 /купитьномера [номер] [регион]\n🚗 /надетьномера [машина] [номер]\n🔧 /снятьномера [номер]\n📋 /моиномера\n📖 /правиланомера`;
+            if (s === 'profile_reports') msg = `👤 ПРОФИЛЬ И ЖАЛОБЫ\n\n👤 /профиль\n🏆 /топ\n📊 /rep + /rep -\n💎 /premium\n🏓 /ping\n🆔 /chatid / /id\n🎁 /rewards\n🚗 /мои тачки\n\n📩 /жалоба [причина] (ответом)\n📩 /report [текст]`;
+            if (s === 'rules_org') msg = `📜 ПРАВИЛА И ОРГАНИЗАЦИИ\n\n📖 /правила\n📖 /правилаигра\n📖 /правиларепутация\n📖 /правилааукцион\n📖 /правилабизнес\n📖 /правиладолг\n📖 /правиланомера\n\n🏛️ /организации\n🌍 /страны\n✅ /вступить [название]\n🚪 /покинуть страна\n🚪 /покинуть организация`;
             if (isLs) return await vk.api.messages.send({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), random_id: 0 });
             return await vk.api.messages.edit({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), conversation_message_id: context.conversationMessageId });
         }
@@ -2291,7 +2273,6 @@ vk.updates.on('message_event', async (context) => {
             return;
         }
 
-        // Per-business withdraw (legacy)
         if (payload.cmd === 'biz_withdraw') {
             const biz = await dbGet("SELECT * FROM businesses WHERE id = ? AND user_id = ?", [payload.id, String(userId)]);
             if (!biz) return await safeAnswer({ type: 'show_snackbar', text: '❌ Не ваш бизнес' });
@@ -2304,6 +2285,14 @@ vk.updates.on('message_event', async (context) => {
             await updateBalance(userId, total);
             await dbRun("UPDATE businesses SET balance = 0, last_income = ?, last_withdraw = ? WHERE id = ?", [now, now, biz.id]);
             await safeAnswer({ type: 'show_snackbar', text: `✅ +${formatMoney(total)}$` });
+            try {
+                await vk.api.messages.edit({
+                    peer_id: peerId,
+                    message: `💸 ВЫВЕДЕНО\n\n💰 +${formatMoney(total)}$\n💳 Баланс: ${formatMoney(await getBalance(userId))}$`,
+                    keyboard: "",
+                    conversation_message_id: context.conversationMessageId
+                });
+            } catch(e) {}
             return;
         }
         if (payload.cmd === 'biz_upgrade') {
@@ -2315,6 +2304,15 @@ vk.updates.on('message_event', async (context) => {
             await updateBalance(userId, -cost);
             await dbRun("UPDATE businesses SET level = level + 1 WHERE id = ?", [biz.id]);
             await safeAnswer({ type: 'show_snackbar', text: '✅ Уровень +1' });
+            try {
+                const info = getBizInfo(biz);
+                await vk.api.messages.edit({
+                    peer_id: peerId,
+                    message: `🏢 БИЗНЕС\n\n${info.data.name}\n💪 Уровень: ${(biz.level || 1) + 1}/5\n📈 ${formatMoney(info.data.incomePerDay)}$/день`,
+                    keyboard: "",
+                    conversation_message_id: context.conversationMessageId
+                });
+            } catch(e) {}
             return;
         }
         if (payload.cmd === 'biz_sell') {
@@ -2325,6 +2323,14 @@ vk.updates.on('message_event', async (context) => {
             await updateBalance(userId, sp);
             await dbRun("DELETE FROM businesses WHERE id = ?", [biz.id]);
             await safeAnswer({ type: 'show_snackbar', text: `🔥 +${formatMoney(sp)}$` });
+            try {
+                await vk.api.messages.edit({
+                    peer_id: peerId,
+                    message: `🔥 БИЗНЕС СЛИТ\n\n💰 +${formatMoney(sp)}$ (50% от цены)`,
+                    keyboard: "",
+                    conversation_message_id: context.conversationMessageId
+                });
+            } catch(e) {}
             return;
         }
 
@@ -2761,11 +2767,9 @@ async function processAuction() {
                     try { await vk.api.messages.send({ peer_id: Number(buyer), message: `🎉 ВЫ ВЫИГРАЛИ АУКЦИОН!\n\n📦 ${it.item_name}\n💰 ${formatMoney(price)}$\n✅ Товар передан!`, random_id: 0 }); } catch(e) {}
                     try { await vk.api.messages.send({ peer_id: Number(seller), message: `💰 ТОВАР ПРОДАН!\n\n📦 ${it.item_name}\n💵 +${formatMoney(sg)}$ (−5%)`, random_id: 0 }); } catch(e) {}
                 } else {
-                    // Возврат
                     if (it.item_type === 'car') { const r = await dbGet("SELECT cars FROM users WHERE user_id = ?", [String(seller)]); const ca = JSON.parse(r?.cars || '[]'); ca.push(it.item_name); await dbRun("UPDATE users SET cars = ? WHERE user_id = ?", [JSON.stringify(ca), String(seller)]); }
                 }
             } else {
-                // Нет ставок
                 if (it.item_type === 'car') { const r = await dbGet("SELECT cars FROM users WHERE user_id = ?", [String(seller)]); const ca = JSON.parse(r?.cars || '[]'); ca.push(it.item_name); await dbRun("UPDATE users SET cars = ? WHERE user_id = ?", [JSON.stringify(ca), String(seller)]); }
                 else if (it.item_type === 'business') { const [bt, loc] = it.item_name.split(' ('); await dbRun("INSERT INTO businesses (user_id, biz_type, biz_name, location, level, balance, last_income, last_withdraw, paid_until, created_at) VALUES (?, ?, ?, ?, 1, 0, ?, 0, ?, ?)", [String(seller), bt, BUSINESS_TYPES[bt]?.name || bt, (loc || '').replace(')', '') || null, Date.now(), Date.now() + 30 * 86400000, Date.now()]); }
                 else if (it.item_type === 'sim') { await dbRun("INSERT INTO sim_cards (number, owner_id) VALUES (?, ?)", [it.item_name, String(seller)]); }
