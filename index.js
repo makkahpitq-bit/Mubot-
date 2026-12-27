@@ -1,4 +1,5 @@
-// ==================== GAME ZONE BOT v2 — ЧАСТЬ 1 ====================
+// ==================== GAME ZONE BOT v2.1 (ИСПРАВЛЕННАЯ СБОРКА) ====================
+// ЧАСТЬ 1/9 — заголовок, конфиг, константы, БД-переменные
 const { VK, Keyboard } = require('vk-io');
 const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
@@ -18,6 +19,7 @@ const vk = new VK({ token: TOKEN, apiVersion: '5.199', pollingGroupId: GROUP_ID 
 const DATA_DIR = './data';
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR);
 const db = new sqlite3.Database(path.join(DATA_DIR, 'game.db'));
+
 const dbRun = (q, p = []) => new Promise((res, rej) => db.run(q, p, function(e) { e ? rej(e) : res(this); }));
 const dbGet = (q, p = []) => new Promise((res, rej) => db.get(q, p, (e, r) => e ? rej(e) : res(r)));
 const dbAll = (q, p = []) => new Promise((res, rej) => db.all(q, p, (e, r) => e ? rej(e) : res(r)));
@@ -29,6 +31,7 @@ const pendingCarSells = new Map();
 const bidStates = new Map();
 let pendingCarSellId = 1;
 
+// ===== АВТОСАЛОН =====
 const CAR_LOW = [
     { name: 'ZAZ 968', price: 20000, speed: 118 },{ name: 'VAZ 1111 (Ока)', price: 30000, speed: 120 },
     { name: 'VAZ 2101', price: 60000, speed: 142 },{ name: 'GAZ Volga 2410', price: 80000, speed: 170 },
@@ -92,15 +95,29 @@ const CAR_HIGH = [
     { name: 'PORSCHE PANAMERA GTS', price: 27000000, speed: 250 },{ name: 'AUDI RS Q8 2024', price: 28000000, speed: 250 },
     { name: 'MERCEDES-AMG ONE', price: 30000000, speed: 350 },{ name: 'BMW M8 GRAN COUPE', price: 29000000, speed: 250 }
 ];
-function getCarClass(n) { const lc = n.toLowerCase(); if (CAR_LOW.find(c => c.name.toLowerCase() === lc)) return 'low'; if (CAR_MEDIUM.find(c => c.name.toLowerCase() === lc)) return 'medium'; if (CAR_HIGH.find(c => c.name.toLowerCase() === lc)) return 'high'; return 'unknown'; }
+function getCarClass(n) {
+    const lc = n.toLowerCase();
+    if (CAR_LOW.find(c => c.name.toLowerCase() === lc)) return 'low';
+    if (CAR_MEDIUM.find(c => c.name.toLowerCase() === lc)) return 'medium';
+    if (CAR_HIGH.find(c => c.name.toLowerCase() === lc)) return 'high';
+    return 'unknown';
+}
 function getCarGosPrice(n) {
-    const clean = n.replace(/\s*\[.*?\]\s*$/, '').trim(); const cls = getCarClass(clean);
+    const clean = n.replace(/\s*\[.*?\]\s*$/, '').trim();
+    const cls = getCarClass(clean);
     if (cls === 'low') return Math.floor(Math.random() * 400000) + 100000;
     if (cls === 'medium') return Math.floor(Math.random() * 1200000) + 800000;
     if (cls === 'high') return Math.floor(Math.random() * 15000000) + 5000000;
-    const sp = { 'Gelik 63': 5000000, 'Gelik 65': 2500000, 'Grabus Mercedes Benz': 10000000, 'Rols': 15000000, 'BMW M5 F90 (ДПС)': 50000000, 'Bugatti Veyron': 100000000, 'Bugatti Chiron': 120000000, 'BMW M5 f10': 4000000, 'Maklaren': 7500000, 'BMW f7': 10000000, 'BMW f6': 4500000, 'Mercedes Benz': 3000000, 'Lada priora': 450000, 'Grant': 500000 };
+    const sp = {
+        'Gelik 63': 5000000, 'Gelik 65': 2500000, 'Grabus Mercedes Benz': 10000000,
+        'Rols': 15000000, 'BMW M5 F90 (ДПС)': 50000000, 'Bugatti Veyron': 100000000,
+        'Bugatti Chiron': 120000000, 'BMW M5 f10': 4000000, 'Maklaren': 7500000,
+        'BMW f7': 10000000, 'BMW f6': 4500000, 'Mercedes Benz': 3000000,
+        'Lada priora': 450000, 'Grant': 500000
+    };
     return sp[clean] || 50000000;
 }
+
 const BUSINESS_TYPES = {
     'ларек': { name: '🏪 Ларёк', price: 500000, incomePerDay: 300000, maxSlotsPerLocation: 10, canMultipleLocations: true, locations: ['Арзамас', 'Нижегородская', 'Бусаев', 'Егоровка', 'Рублевка'] },
     '24/7': { name: '🏬 24/7', price: 5000000, incomePerDay: 1000000, maxSlotsPerLocation: 10, canMultipleLocations: false },
@@ -135,11 +152,12 @@ const FORTUNE_PRIZES = [
     { type: 'level', val: 5, text: '5 лвл' },{ type: 'level', val: 10, text: '10 лвл' }
 ];
 
-// ===== НОВЫЕ КОНСТАНТЫ v2 =====
+// ===== НОВЫЕ КОНСТАНТЫ v2.1 =====
 const HP_DEFAULT = 100;
-const DROP_INTERVAL_MS = 5 * 60 * 1000;
-const DROP_DURATION_MS = 5 * 60 * 1000;
+const DROP_INTERVAL_MS = 10 * 60 * 1000; // ДРОП КАЖДЫЕ 10 МИНУТ
+const DROP_DURATION_MS = 5 * 60 * 1000;  // ДЛИТСЯ 5 МИНУТ
 const DROP_OPENS_PER_USER = 3;
+
 const DROP_PRIZES = [
     { type: 'money', min: 5000000, max: 100000000 },
     { type: 'money', min: 10000000, max: 50000000 },
@@ -159,6 +177,7 @@ const DROP_PRIZES = [
     { type: 'special_case', val: 1 },
     { type: 'premium', min: 1, max: 7 }
 ];
+
 const GAZ_CASE_PRIZES = [
     { type: 'money', val: 50000000, text: '50кк' },{ type: 'level', val: 67, text: '67 уровень' },
     { type: 'skin', val: 'Скин Дед Мороз', text: 'Скин Дед Мороз' },{ type: 'car', val: 'Bugatti Veyron', text: 'Bugatti Veyron' },
@@ -167,6 +186,7 @@ const GAZ_CASE_PRIZES = [
     { type: 'money', val: 40000000, text: '40кк' },{ type: 'money', val: 80000000, text: '80кк' },
     { type: 'money', val: 90000000, text: '90кк' }
 ];
+
 const BLACK_PASS_REWARDS = [
     { type: 'money', val: 1000000, text: '1кк' }, { type: 'money', val: 2000000, text: '2кк' },
     { type: 'xp', val: 200, text: '200 XP' }, { type: 'money', val: 3000000, text: '3кк' },
@@ -199,12 +219,13 @@ const BLACK_PASS_REWARDS = [
     { type: 'money', val: 130000000, text: '130кк' }, { type: 'special_case', val: 2, text: '2 особых кейса' },
     { type: 'money', val: 150000000, text: '150кк' }, { type: 'car', val: 'Bugatti Chiron', text: 'Bugatti Chiron (ФИНАЛ)' }
 ];
+
 const STORY_TASKS = { rep: 10, messages: 50 };
 const STORY_REWARD = { money: 1000000, xp: 500, level: 5, car: 'Lada priora' };
 const CRANE_JOB = { name: 'Машинист крана', pay: 700000, limitPerHour: 3 };
 
 console.log("ЧАСТЬ 1 ЗАГРУЖЕНА");
-// ==================== GAME ZONE BOT v2 — ЧАСТЬ 2 ====================
+// ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 2/9 ====================
 
 async function initDB() {
     await dbRun("CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY, balance INTEGER DEFAULT 1000, reputation INTEGER DEFAULT 0, xp INTEGER DEFAULT 0, level INTEGER DEFAULT 1, reg_date TEXT, bonus_count INTEGER DEFAULT 0, premium_until INTEGER DEFAULT 0, org TEXT, country TEXT, cars TEXT DEFAULT '[]', reward_cars TEXT DEFAULT '[]', last_bonus_date TEXT, bonus_streak INTEGER DEFAULT 0, sim_card TEXT, winter_cases INTEGER DEFAULT 0, invites INTEGER DEFAULT 0, last_reward INTEGER DEFAULT 0, ls_visited INTEGER DEFAULT 0, home_paid_until INTEGER DEFAULT 0, garage_paid_until INTEGER DEFAULT 0)");
@@ -269,7 +290,7 @@ async function initDB() {
     await dbRun("INSERT OR IGNORE INTO orgs (name, max_slots) VALUES ('УМВД', 10)");
     await dbRun("INSERT OR IGNORE INTO orgs (name, max_slots) VALUES ('Армия', 5)");
     await dbRun("INSERT OR IGNORE INTO orgs (name, max_slots) VALUES ('Правительство', 3)");
-    console.log("БД ГОТОВА (v2)");
+    console.log("БД ГОТОВА (v2.1)");
 }
 initDB();
 
@@ -356,7 +377,9 @@ function getBizInfo(b) {
     return { type: t, data: bt };
 }
 async function getTargetAndReason(message, cmdName) {
-    let targetId = null; let text = message.text || ''; let reason = text.replace(new RegExp(`^\\/?${cmdName}\\s*`, 'i'), '');
+    let targetId = null;
+    let text = message.text || '';
+    let reason = text.replace(/^\/?\S+\s*/i, '');
     if (message.hasReplyMessage) targetId = message.replyMessage.senderId;
     else {
         const im = reason.match(/\[id(\d+)\|[^\]]+\]/i);
@@ -385,7 +408,7 @@ async function addXP(userId, amount) {
     await dbRun("UPDATE users SET xp = ?, level = ? WHERE user_id = ?", [xp, lvl, String(userId)]);
 }
 
-// ==================== ГЕНЕРАЦИЯ КАРТИНОК ====================
+// ==================== КАРТИНКИ ====================
 async function generateProfileImage(userId) {
     try {
         const [u] = await vk.api.users.get({ user_ids: userId, fields: 'photo_200' });
@@ -444,9 +467,7 @@ function buildMinesKb(gameId, opened, mines = [], isGameOver = false, hitCell = 
     return kb.toString();
 }
 
-// ==================== ШАБЛОНЫ ИГР (v2, подробные) ====================
 function gameResultTemplate(opts) {
-    // opts: { gameName, emoji, name, bet, choiceLabel, rollLabel, isWin, mult, prize, balance }
     const head = `${opts.emoji} ${opts.gameName}\n👤 ${opts.name}\n💵 Ставка: ${formatMoney(opts.bet)}$\n\n🎯 Ваш выбор: ${opts.choiceLabel}\n🎲 Выпало: ${opts.rollLabel}\n\n`;
     if (opts.isWin) {
         return head + `✅ ПОБЕДА!\n💰 Выигрыш: +${formatMoney(opts.prize)}$ (×${opts.mult})\n💳 Баланс: ${formatMoney(opts.balance)}$`;
@@ -455,7 +476,6 @@ function gameResultTemplate(opts) {
 }
 
 function buildRouletteResult(opts) {
-    // opts: { name, bet, choiceLabel, res, colorEmoji, colorName, isWin, prize, balance }
     const head = `🎰 РУЛЕТКА\n👤 ${opts.name}\n💵 Ставка: ${formatMoney(opts.bet)}$\n\n🎯 Ваш выбор: ${opts.choiceLabel}\n🎲 Выпало: ${opts.colorEmoji} ${opts.res} (${opts.colorName})\n\n`;
     if (opts.isWin) {
         return head + `✅ ПОБЕДА!\n💰 Выигрыш: +${formatMoney(opts.prize)}$ (×2)\n💳 Баланс: ${formatMoney(opts.balance)}$`;
@@ -480,9 +500,8 @@ function rouletteColorCode(num) {
 }
 
 console.log("ЧАСТЬ 2 ЗАГРУЖЕНА");
-// ==================== GAME ZONE BOT v2 — ЧАСТЬ 3 (КЛАВИАТУРЫ) ====================
+// ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 3/9 (КЛАВИАТУРЫ + ТОП) ====================
 
-// ===== СТАРЫЕ КЛАВИАТУРЫ (v1) =====
 const mainLsKb = Keyboard.builder().callbackButton({ label: '📩 Связь с администрацией', payload: { cmd: 'support_start' }, color: Keyboard.PRIMARY_COLOR }).row().callbackButton({ label: '👤 Профиль', payload: { cmd: 'main_menu', action: 'profile' }, color: Keyboard.SECONDARY_COLOR }).callbackButton({ label: '📖 Команды', payload: { cmd: 'main_menu', action: 'help' }, color: Keyboard.SECONDARY_COLOR });
 const supportMenuKb = Keyboard.builder().inline().callbackButton({ label: '✍️ Написать', payload: { cmd: 'support_write' }, color: Keyboard.POSITIVE_COLOR }).callbackButton({ label: '🔙 Назад', payload: { cmd: 'support_back' }, color: Keyboard.SECONDARY_COLOR });
 const getWorkKb = () => Keyboard.builder().inline()
@@ -548,7 +567,6 @@ const getBankDaysKb = (authorId, what) => Keyboard.builder().inline()
     .callbackButton({ label: '30 дней', payload: { cmd: 'bank_days', what, days: 30, author: authorId }, color: Keyboard.POSITIVE_COLOR }).row()
     .callbackButton({ label: '🔙 Назад', payload: { cmd: 'bank_menu', author: authorId }, color: Keyboard.SECONDARY_COLOR }).toString();
 
-// ===== HELP (v2 — английские команды) =====
 const getHelpKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🎮 Games', payload: { cmd: 'help_menu', section: 'games' }, color: Keyboard.PRIMARY_COLOR })
     .callbackButton({ label: '💼 Economy', payload: { cmd: 'help_menu', section: 'eco' }, color: Keyboard.SECONDARY_COLOR }).row()
@@ -563,18 +581,14 @@ const getHelpKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🎁 Drop', payload: { cmd: 'help_menu', section: 'drop' }, color: Keyboard.POSITIVE_COLOR })
     .callbackButton({ label: '📖 Story', payload: { cmd: 'help_menu', section: 'story' }, color: Keyboard.POSITIVE_COLOR }).row()
     .callbackButton({ label: '🎫 Black Pass', payload: { cmd: 'help_menu', section: 'pass' }, color: Keyboard.POSITIVE_COLOR })
-    .callbackButton({ label: '❄️ Gaz Case', payload: { cmd: 'help_menu', section: 'gaz' }, color: Keyboard.POSITIVE_COLOR }).toString();
+    .callbackButton({ label: '📦 Gaz Case', payload: { cmd: 'help_menu', section: 'gaz' }, color: Keyboard.POSITIVE_COLOR }).toString();
 const getHelpBackKb = () => Keyboard.builder().inline().callbackButton({ label: '🔙 Back', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
 
-// ===== НОВЫЕ КЛАВИАТУРЫ v2 =====
-
-// Дроп подарков — 3 кнопки "Открыть"
 const getDropKb = (dropId) => Keyboard.builder().inline()
     .callbackButton({ label: '🎁 Открыть', payload: { cmd: 'drop_open', drop_id: dropId, slot: '1' }, color: Keyboard.POSITIVE_COLOR })
     .callbackButton({ label: '🎁 Открыть', payload: { cmd: 'drop_open', drop_id: dropId, slot: '2' }, color: Keyboard.POSITIVE_COLOR })
     .callbackButton({ label: '🎁 Открыть', payload: { cmd: 'drop_open', drop_id: dropId, slot: '3' }, color: Keyboard.POSITIVE_COLOR }).toString();
 
-// Black Pass — кнопка получить
 const getPassKb = (canClaim) => {
     const kb = Keyboard.builder().inline();
     if (canClaim) kb.callbackButton({ label: '✅ Получить награду', payload: { cmd: 'pass_claim' }, color: Keyboard.POSITIVE_COLOR });
@@ -582,16 +596,9 @@ const getPassKb = (canClaim) => {
     kb.row().callbackButton({ label: '🔙 Назад', payload: { cmd: 'pass_back' }, color: Keyboard.SECONDARY_COLOR });
     return kb.toString();
 };
+const getStoryKb = () => Keyboard.builder().inline().callbackButton({ label: '📖 Сюжет', payload: { cmd: 'story_view' }, color: Keyboard.PRIMARY_COLOR }).toString();
+const getGazKb = () => Keyboard.builder().inline().callbackButton({ label: '📦 Открыть Gaz кейс', payload: { cmd: 'gaz_open' }, color: Keyboard.POSITIVE_COLOR }).toString();
 
-// Сюжет — кнопка
-const getStoryKb = () => Keyboard.builder().inline()
-    .callbackButton({ label: '📖 Сюжет', payload: { cmd: 'story_view' }, color: Keyboard.PRIMARY_COLOR }).toString();
-
-// Gaz Case — открыть (для разработчиков)
-const getGazKb = () => Keyboard.builder().inline()
-    .callbackButton({ label: '📦 Открыть Gaz кейс', payload: { cmd: 'gaz_open' }, color: Keyboard.POSITIVE_COLOR }).toString();
-
-// ===== ГЕНЕРАЦИЯ ТОПА =====
 async function generateTopText(type, scope, repType, rank, peerId) {
     let orderBy = "balance DESC", filter = "balance > 0", titleType = "";
     if (type === 'level') { orderBy = "level DESC, xp DESC"; titleType = "по уровням"; }
@@ -619,7 +626,7 @@ async function generateTopText(type, scope, repType, rank, peerId) {
 }
 
 console.log("ЧАСТЬ 3 ЗАГРУЖЕНА");
-// ==================== GAME ZONE BOT v2 — ЧАСТЬ 4 (messageNewHandler: начало) ====================
+// ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 4/9 (messageNewHandler: начало) ====================
 
 const messageNewHandler = async (message) => {
     if (message.isOutbox || message.senderId < 0) return;
@@ -750,7 +757,7 @@ const messageNewHandler = async (message) => {
             }
         }
 
-        // ===== ВВОД СУММЫ СТАВКИ =====
+        // ===== ВВОД СУММЫ СТАВКИ (bidStates) =====
         if (bidStates.has(userId)) {
             const bidData = bidStates.get(userId);
             if (text.startsWith('/')) {
@@ -779,6 +786,54 @@ const messageNewHandler = async (message) => {
         let cleanText = text.replace(/^\//, '').trim().toLowerCase();
         let parts = cleanText.split(/\s+/);
         let cmdWord = parts[0];
+
+        // ===== АЛИАСЫ РУССКИХ КОМАНД → АНГЛИЙСКИЕ (ФИКС) =====
+        const CMD_ALIASES = {
+            'унбан': 'unban', 'снятьбан': 'unban', 'разбан': 'unban',
+            'ахелп': 'ahelp', 'дроп': 'drop', 'помощь': 'help', 'хелп': 'help',
+            'бан': 'ban', 'кик': 'kick', 'мут': 'mute', 'размут': 'unmute',
+            'чсб': 'chsb', 'разчсб': 'unchsb', 'объявление': 'announce',
+            'заморозить': 'freeze', 'разморозить': 'unfreeze',
+            'снятьпред': 'removewarn', 'логи': 'logs', 'банлист': 'banlist',
+            'чсблист': 'blacklist', 'выдать': 'give', 'кейс': 'case',
+            'обнулить': 'zero', 'сбрось': 'resetall', 'минус': 'minus',
+            'тр': 'tr', 'прем': 'prem', 'поздравить': 'congrats',
+            'кикб': 'kickbot', 'убрать': 'remove', 'сс': 'ss',
+            'создать': 'create', 'чек': 'check', 'сетадмин': 'setadmin',
+            'деладмин': 'deladmin', 'стафф': 'staff', 'пр': 'pr',
+            'реп': 'rep', 'профиль': 'profile', 'баланс': 'balance',
+            'топ': 'top', 'бонус': 'bonus', 'награда': 'reward',
+            'перевод': 'transfer', 'работа': 'work',
+            'автосалон': 'autosalon', 'аукцион': 'auction',
+            'бизнес': 'business', 'мойбизнес': 'mybusiness',
+            'вывести': 'withdraw', 'слитьбиз': 'sellbiz',
+            'купитьбиз': 'buybiz', 'банк': 'bank',
+            'мойдом': 'myhome', 'мойгараж': 'mygarage',
+            'купить': 'buy', 'слить': 'sell', 'продатьмашину': 'sellcar',
+            'купитьномера': 'buyplate', 'надетьномера': 'setplate',
+            'снятьномера': 'removeplate', 'моиномера': 'myplates',
+            'датьдолг': 'givedebt', 'вернутьдолг': 'repaydebt',
+            'моидолги': 'mydebts', 'долги': 'debts',
+            'дома': 'houses', 'гаражи': 'garages',
+            'снестидом': 'demolishhome', 'снестигараж': 'demolishgarage',
+            'дондом': 'tophomes', 'донгараж': 'topgarages',
+            'мои тачки': 'mycars', 'кейсы': 'cases',
+            'премиум': 'premium', 'купитьсим': 'buysim',
+            'слитьсим': 'sellsim', 'организации': 'orgs',
+            'страны': 'countries', 'вступить': 'join',
+            'покинуть': 'leave', 'жалоба': 'complaint',
+            'репорт': 'report', 'промолист': 'promolist',
+            'промо': 'promo', 'пинг': 'ping', 'ивент': 'event',
+            'открыть': 'open', 'сюжет': 'story', 'пасс': 'pass',
+            'мои': 'mycars', 'правила': 'rules',
+            'правиланомера': 'rulesplates', 'правилаигра': 'rulesgame',
+            'правиларепутация': 'rulesrep', 'правилааукцион': 'rulesauction',
+            'правилабизнес': 'rulesbusiness', 'правиладолг': 'rulesdebts',
+            'начать': 'start', 'меню': 'start', 'газкейс': 'gzcase',
+            'моитачки': 'mycars', 'мойпрофиль': 'profile'
+        };
+
+        if (CMD_ALIASES[cmdWord]) cmdWord = CMD_ALIASES[cmdWord];
 
         // ===== ФИКС: заморозка и ЧС — только при командах =====
         if (userId !== ADMIN_ID) {
@@ -824,7 +879,6 @@ const messageNewHandler = async (message) => {
             const ex = await dbGet("SELECT count FROM chat_messages WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
             if (ex) await dbRun("UPDATE chat_messages SET count = count + 1 WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
             else await dbRun("INSERT INTO chat_messages (peer_id, user_id, count) VALUES (?, ?, 1)", [String(peerId), String(userId)]);
-            // Сюжет — счётчик сообщений
             const stRow = await dbGet("SELECT * FROM story WHERE user_id = ?", [String(userId)]);
             if (stRow && !stRow.completed) await dbRun("UPDATE story SET messages = messages + 1 WHERE user_id = ?", [String(userId)]);
         }
@@ -832,11 +886,7 @@ const messageNewHandler = async (message) => {
         if (!text.startsWith('/')) return;
 
         // ===== ВАЛИДАЦИЯ КОМАНД =====
-        const gameCmds = ['монетка','кубик','монетка','дрим','краш','рулетка','рул','автомат','блэкджек','мины','фортуна'];
         const validCmds = [
-            // Games (RU)
-            'монетка','кубик','краш','рулетка','рул','автомат','блэкджек','дрим','фортуна','мины',
-            // Core (EN)
             'start','help','chatid','id','rules','rulesplates','rulesgame','rulesrep','rulesauction','rulesbusiness','rulesdebts',
             'reward','bonus',
             'autosalon','auction','list','unlist','bid',
@@ -855,10 +905,11 @@ const messageNewHandler = async (message) => {
             'promolist','promo',
             'ping','work',
             'drop','story','pass','gzcase',
-            // Admin (EN)
             'setadmin','deladmin','staff','pr','give','case','resetall','zero','minus','tr','prem','congrats',
             'kickbot','removewarn','announce','freeze','unfreeze','unmute','unban','mute','ban','kick',
-            'logs','banlist','chsb','unchsb','blacklist','remove','ss','create','check','ahelp'
+            'logs','banlist','chsb','unchsb','blacklist','remove','ss','create','check','ahelp',
+            // игры (русские — остаются)
+            'монетка','кубик','краш','рулетка','рул','автомат','блэкджек','дрим','фортуна','мины'
         ];
 
         if (!validCmds.includes(cmdWord)) return;
@@ -933,7 +984,7 @@ const messageNewHandler = async (message) => {
         }
 
 console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
-        // ==================== GAME ZONE BOT v2 — ЧАСТЬ 5 (системы v2: drop/story/pass/gz + экономика) ====================
+        // ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 5/9 ====================
 
         // ===== REWARD / BONUS =====
         if (cmdWord === 'reward') {
@@ -970,7 +1021,7 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
             return await message.reply(`🎁 ЕЖЕДНЕВНЫЙ БОНУС\n\n💰 Награда: ${formatMoney(mp)}$\n⭐ Опыт: +${xp} XP\n🔥 Серия: ${st} ${st === 1 ? 'день' : (st < 5 ? 'дня' : 'дней')} подряд!`, replyParams());
         }
 
-        // ===== EVENT / OPEN (зимний/особый/gaz) =====
+        // ===== EVENT / OPEN =====
         if (cmdWord === 'event') {
             let er = await dbGet("SELECT * FROM winter_event WHERE user_id = ?", [String(userId)]);
             if (!er) { await dbRun("INSERT INTO winter_event (user_id) VALUES (?)", [String(userId)]); er = { reps_given: 0, game_score: 0, completed: 0, last_opened: 0 }; }
@@ -992,6 +1043,7 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
             const iw = cn.includes('зимний') || cn.includes('winter');
             const isp = cn.includes('особый') || cn.includes('special');
             const ig = cn.includes('gaz') || cn.includes('газ');
+
             if (iw) {
                 const er = await dbGet("SELECT completed, last_opened FROM winter_event WHERE user_id = ?", [String(userId)]);
                 let wc = userRow.winter_cases || 0;
@@ -1030,8 +1082,7 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
                 return await message.reply(`📦 ОСОБЫЙ КЕЙС\n\n🎁 Выпало:\n${rs.join('\n')}`, replyParams());
             }
             if (ig) {
-                // Gaz кейс — только для разработчиков
-                if (!isOwnerOrDev) return await message.reply("❌ Gaz кейс доступен только разработчикам.", replyParams());
+                // ФИКС: открывать может ЛЮБОЙ, у кого есть gaz-кейсы
                 const gc = userRow.gaz_cases || 0;
                 if (gc < amt) return await message.reply(`❌ У вас нет Gaz кейсов. (у вас: ${gc})`, replyParams());
                 await dbRun("UPDATE users SET gaz_cases = gaz_cases - ? WHERE user_id = ?", [amt, String(userId)]);
@@ -1051,12 +1102,12 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
                 if (skinSet) await dbRun("UPDATE users SET skin = ? WHERE user_id = ?", [skinSet, String(userId)]);
                 if (cta.length > 0) await dbRun("UPDATE users SET cars = ? WHERE user_id = ?", [JSON.stringify(ca.concat(cta)), String(userId)]);
                 if (ra.length > JSON.parse(userRow.reward_cars || '[]').length) await dbRun("UPDATE users SET reward_cars = ? WHERE user_id = ?", [JSON.stringify(ra), String(userId)]);
-                return await message.reply(`📦 GAZ КЕЙС (разработчик)\n\n🎁 Выпало:\n${rs.join('\n')}\n\n🎉 Поздравляем!`, replyParams());
+                return await message.reply(`📦 GAZ КЕЙС\n\n🎁 Выпало:\n${rs.join('\n')}\n\n🎉 Поздравляем!`, replyParams());
             }
             return await message.reply("❌ Формат: /open winter case | /open special case | /open gaz case", replyParams());
         }
 
-        // ===== ДРОП ПОДАРКОВ =====
+        // ===== ДРОП =====
         if (cmdWord === 'drop') {
             const activeDrop = await dbGet("SELECT * FROM drops WHERE active = 1 AND ends_at > ? ORDER BY id DESC LIMIT 1", [Date.now()]);
             if (activeDrop) {
@@ -1065,14 +1116,13 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
                 const cnt = opened ? opened.count : 0;
                 return await message.reply(`🎁 АКТИВНЫЙ ДРОП\n\n⏰ До конца: ${formatMMSS(left)}\n🎯 Вы открыли: ${cnt}/${DROP_OPENS_PER_USER}\n\n${cnt < DROP_OPENS_PER_USER ? '👇 Нажмите кнопку:' : '❌ Вы уже использовали все 3 открытия.'}`, replyParams(cnt < DROP_OPENS_PER_USER ? getDropKb(activeDrop.id) : undefined, true));
             }
-            // Найти следующий дроп (последний завершённый + интервал)
             const lastDrop = await dbGet("SELECT * FROM drops ORDER BY id DESC LIMIT 1");
             let nextIn = DROP_INTERVAL_MS;
             if (lastDrop && lastDrop.started_at) {
                 const nextStart = lastDrop.started_at + DROP_INTERVAL_MS;
                 nextIn = Math.max(0, nextStart - Date.now());
             }
-            return await message.reply(`🎁 СЛЕДУЮЩИЙ ДРОП\n\n⏰ Через: ${formatMMSS(nextIn)}\n\n💡 Дроп появляется во всех беседах каждые 5 минут.\n📌 Успей открыть 3 раза!`, replyParams());
+            return await message.reply(`🎁 СЛЕДУЮЩИЙ ДРОП\n\n⏰ Через: ${formatMMSS(nextIn)}\n\n💡 Дроп появляется во всех беседах каждые 10 минут.\n📌 Успей открыть 3 раза!`, replyParams());
         }
 
         // ===== СЮЖЕТ =====
@@ -1090,7 +1140,6 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
             const allDone = st.rep_given >= STORY_TASKS.rep && st.messages >= STORY_TASKS.messages && hasCar;
 
             if (allDone && st.reward_claimed !== 1) {
-                // Выдать награду
                 await updateBalance(userId, STORY_REWARD.money);
                 await addXP(userId, STORY_REWARD.xp);
                 await dbRun("UPDATE users SET level = level + ? WHERE user_id = ?", [STORY_REWARD.level, String(userId)]);
@@ -1120,8 +1169,9 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
             if (ageDays < 10) statusBlock += `⏳ Регистрация в боте: ${ageDays}/10 дней\n`;
             if (!isSubbed) statusBlock += `❌ Вы не подписаны на сообщество!\n`;
 
-            const canClaim = ageDays >= 10 && isSubbed && pp.last_claimed_day !== (Math.floor(Date.now() / 86400000));
-            const nextIdx = pp.claimed_count; // индекс следующей награды (0..59)
+            const today = Math.floor(Date.now() / 86400000);
+            const canClaim = ageDays >= 10 && isSubbed && pp.last_claimed_day !== today;
+            const nextIdx = pp.claimed_count;
             const nextReward = nextIdx < BLACK_PASS_REWARDS.length ? BLACK_PASS_REWARDS[nextIdx] : null;
 
             if (!nextReward) {
@@ -1138,15 +1188,14 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
             return await message.reply(`🎫 BLACK PASS\n\n${progress}\n${statusBlock}\n⏳ Следующая награда доступна: завтра (1 награда в день)`, replyParams(getPassKb(false), true));
         }
 
-        // ===== GAZ CASE (команда для разработчиков) =====
+        // ===== GAZ CASE (инфо-команда; открывать может любой, у кого есть кейсы) =====
         if (cmdWord === 'gzcase') {
-            if (!isOwnerOrDev) return await message.reply("❌ Команда только для разработчиков.", replyParams());
             const gc = userRow.gaz_cases || 0;
             return await message.reply(`📦 GAZ КЕЙС\n\n🎁 Доступно кейсов: ${gc}\n\n💡 /open gaz case — открыть\n\nНаграды: 50кк, 67 лвл, Скин Дед Мороз, Bugatti Veyron, Bugatti Chiron, Автобус, 10кк, 20кк, 40кк, 80кк, 90кк`, replyParams(gc > 0 ? getGazKb() : undefined, true));
         }
 
         // ===== АВТОСАЛОН / АУКЦИОН =====
-        if (cmdWord === 'autosalon' || cmdWord === 'cars') {
+        if (cmdWord === 'autosalon') {
             return await message.reply(`🚗 АВТОСАЛОН\n\nВыберите класс автомобиля 👇`, replyParams(getAutoClassKb(), true));
         }
         if (cmdWord === 'auction') {
@@ -1242,7 +1291,7 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
         }
 
         // ===== БИЗНЕСЫ =====
-        if (cmdWord === 'business' || cmdWord === 'businesses') {
+        if (cmdWord === 'business') {
             return await message.reply(`🏢 БИЗНЕСЫ\n\nВыберите тип 👇\n\n💡 Цены и доходы в кнопках`, replyParams(getBizTypesKb(userId), true));
         }
         if (cmdWord === 'mybusiness') {
@@ -1351,7 +1400,7 @@ console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
         }
 
 console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
-        // ==================== GAME ZONE BOT v2 — ЧАСТЬ 6 (игры + экономика) ====================
+        // ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 6/9 (ИГРЫ + ЭКОНОМИКА) ====================
 
         // ===== ИГРЫ =====
         const MIN_BET = 100;
@@ -1497,13 +1546,11 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
             }), replyParams());
         }
 
-        // ===== РУЛЕТКА (фикс) =====
+        // ===== РУЛЕТКА (ФИКС) =====
         if (cmdWord === 'рулетка' || cmdWord === 'рул') {
             if (parts.length < 3) return await message.reply("Для создания игры рулетка напишите команду затем цвет красное/черное чет/нечет ставка\nНапример: /рулетка красное 3000", replyParams());
 
-            // Разбор аргументов: /рулетка <choice> <bet>  ИЛИ  /рулетка <bet> <choice>
             let choice = parts[1]; let betStr = parts[2];
-            const isBetFirst = /^\d+[а-яa-z]*$/i.test(parts[1]) && (isNaN(parseInt(parts[1])) || parseInt(parts[1]) > 36) && !/^\d{1,2}$/.test(parts[1]);
             const isChoiceFirst = (() => {
                 const c = parts[1].toLowerCase();
                 if (['красное','красный','кр','черное','черный','чёрное','чёрный','чр','чет','четное','чёт','чётное','нечет','нечетное','нечёт','нечётное'].includes(c)) return true;
@@ -1511,7 +1558,7 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
                 if (!isNaN(n) && n >= 0 && n <= 36) return true;
                 return false;
             })();
-            if (!isChoiceFirst && isBetFirst) { choice = parts[2]; betStr = parts[1]; }
+            if (!isChoiceFirst) { choice = parts[2]; betStr = parts[1]; }
 
             const lowerChoice = choice.toLowerCase();
             const vr = ['красное','красный','кр'];
@@ -1530,8 +1577,8 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
             if (bet < MIN_BET) return await message.reply(INSUF, replyParams());
             if (bet > balance) return await message.reply(INSUF_ALT, replyParams());
 
-            // Генерация числа 0..36 (0 - зелёное)
-            const res = Math.floor(Math.random() * 37); // 0-36
+            // Генерация 0..36
+            const res = Math.floor(Math.random() * 37);
             const cn = rouletteColorName(res);
             const cc = rouletteColorCode(res);
             const ce = rouletteColorEmoji(res);
@@ -1543,7 +1590,6 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
             else if (vb.includes(lowerChoice) && cc === 'black') iw = true;
             else if (ve.includes(lowerChoice) && res !== 0 && res % 2 === 0) iw = true;
             else if (vo.includes(lowerChoice) && res !== 0 && res % 2 !== 0) iw = true;
-            else if (isNumberChoice && res === 0 && choiceNum === 0) iw = true;
 
             await updateBalance(userId, -bet);
             const prize = iw ? bet * 2 : 0;
@@ -1775,7 +1821,7 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
             const pt = isHouse ? 'house' : 'garage';
             const pstr = isHouse ? 'дом' : 'гараж';
             let tn = 0; let ln = '';
-            if (parts[2] && parts[2].toLowerCase() === 'топ' || parts[2] && parts[2].toLowerCase() === 'top') { tn = parseInt(parts[3]); ln = parts.slice(4).join(' ').toLowerCase().trim(); }
+            if (parts[2] && (parts[2].toLowerCase() === 'топ' || parts[2].toLowerCase() === 'top')) { tn = parseInt(parts[3]); ln = parts.slice(4).join(' ').toLowerCase().trim(); }
             else { tn = parseInt(parts[2]); ln = parts.slice(3).join(' ').toLowerCase().trim(); }
             if (!tn || !ln) return await message.reply(`❌ Формат: /buy ${pt} top [№] [Location]`, replyParams());
             const ep = await dbGet("SELECT id FROM properties WHERE owner_id = ? AND type = ?", [String(userId), pt]);
@@ -1824,7 +1870,7 @@ console.log("ЧАСТЬ 5 ЗАГРУЖЕНА");
         }
 
 console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
-        // ==================== GAME ZONE BOT v2 — ЧАСТЬ 7 (профиль/топ/реп/сим/орг/жалобы/промо/пинг/работа) ====================
+        // ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 7/9 (ПРОФИЛЬ / ТОП / РЕП / СИМ / ОРГ / ЖАЛОБЫ / ПРОМО / PING / WORK) ====================
 
         // ===== ПРОФИЛЬ / БАЛАНС =====
         if (cmdWord === 'profile' || cmdWord === 'balance') {
@@ -1847,8 +1893,7 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
             const bc = (await dbGet("SELECT COUNT(*) as c FROM businesses WHERE user_id = ?", [String(pid)]))?.c || 0;
             const premStr = pip ? `До ${new Date(pu.premium_until).toLocaleDateString('ru-RU')}` : "Нет";
             const sc = await dbGet("SELECT count FROM special_cases WHERE user_id = ?", [String(pid)]);
-            const spec = sc ? sc.count : 0; const wc = pu.winter_cases || 0;
-            const gazc = pu.gaz_cases || 0;
+            const spec = sc ? sc.count : 0; const wc = pu.winter_cases || 0; const gazc = pu.gaz_cases || 0;
             const pc = JSON.parse(pu.cars || '[]');
             const skinStr = pu.skin ? `🎅 ${pu.skin}` : 'Нет';
             const ageDays = Math.floor((Date.now() - (pu.created_at || Date.now())) / 86400000);
@@ -1861,7 +1906,8 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
                 .callbackButton({ label: '📖 Сюжет', payload: { cmd: 'story_view', author: pid }, color: Keyboard.POSITIVE_COLOR });
             return await message.reply({ message: txt, attachment: att || undefined, keyboard: pkb.toString(), disable_mentions: 1 });
         }
-        if (cmdWord === 'mycars' || (cmdWord === 'мои' && parts[1] === 'тачки')) {
+
+        if (cmdWord === 'mycars') {
             const cs = JSON.parse(userRow.cars || '[]');
             const rs = JSON.parse(userRow.reward_cars || '[]');
             const bk = Keyboard.builder().inline().callbackButton({ label: '🔙 Назад в профиль', payload: { cmd: 'profile_back', author: userId }, color: Keyboard.SECONDARY_COLOR });
@@ -1871,7 +1917,8 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
             if (rs.length > 0) txt += `\n\n🏆 РЕВАРД (${rs.length}/10):\n${rs.map((c,i) => `${i+1}) ${c}`).join('\n')}`;
             return await message.reply(txt, replyParams(bk.toString(), true));
         }
-        if (cmdWord === 'cases' || (cmdWord === 'мои' && parts[1] === 'кейсы')) {
+
+        if (cmdWord === 'cases') {
             const sc = await dbGet("SELECT count FROM special_cases WHERE user_id = ?", [String(userId)]);
             const sp = sc ? sc.count : 0; const wc = userRow.winter_cases || 0; const gc = userRow.gaz_cases || 0;
             if (sp === 0 && wc === 0 && gc === 0) return await message.reply("🎒 У вас нет кейсов.", replyParams());
@@ -1909,7 +1956,6 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
                 let ev = await dbGet("SELECT * FROM winter_event WHERE user_id = ?", [String(userId)]);
                 if (!ev) await dbRun("INSERT INTO winter_event (user_id) VALUES (?)", [String(userId)]);
                 await dbRun("UPDATE winter_event SET reps_given = reps_given + 1 WHERE user_id = ?", [String(userId)]);
-                // Сюжет — счётчик репутации
                 const stRow = await dbGet("SELECT * FROM story WHERE user_id = ?", [String(userId)]);
                 if (stRow && !stRow.completed) await dbRun("UPDATE story SET rep_given = rep_given + 1 WHERE user_id = ?", [String(userId)]);
             }
@@ -1945,13 +1991,13 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
             await updateBalance(userId, 10000);
             return await message.reply(`📱 Сим-карта слита!\n💰 Получено: 10,000$`, replyParams());
         }
-        if (cmdWord === 'orgs' || cmdWord === 'организации') {
+        if (cmdWord === 'orgs') {
             const orgs = await dbAll("SELECT o.name, o.max_slots, (SELECT COUNT(*) FROM users WHERE org = o.name) as cm FROM orgs o");
             let txt = `🏛️ ОРГАНИЗАЦИИ\n\n`;
             for (const o of orgs) txt += `▪️ ${o.name} [${o.cm}/${o.max_slots}]\n`;
             return await message.reply(txt + `\n💡 /join [название]`, replyParams());
         }
-        if (cmdWord === 'countries' || cmdWord === 'страны') {
+        if (cmdWord === 'countries') {
             const cs = await dbAll("SELECT name FROM countries");
             let txt = `🌍 СТРАНЫ\n\n`;
             for (const c of cs) txt += `▪️ ${c.name}\n`;
@@ -2058,7 +2104,7 @@ console.log("ЧАСТЬ 6 ЗАГРУЖЕНА");
         if (cmdWord === 'work') return await message.reply("💼 Выберите работу:", replyParams(getWorkKb(), true));
 
 console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
-        // ==================== GAME ZONE BOT v2 — ЧАСТЬ 8 (АДМИН-КОМАНДЫ) ====================
+        // ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 8/9 (АДМИН-КОМАНДЫ) ====================
 
         // ==================== АДМИН-КОМАНДЫ ====================
         if (isOwnerOrDev || isAdminRole || isModerator) {
@@ -2109,23 +2155,24 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                 const ctype = parts[1] ? parts[1].toLowerCase() : '';
                 const amount = parseInt(parts[2]) || 1;
                 const tq = parts.slice(3).join(' ').trim().toLowerCase();
-                if (!ctype || (ctype !== 'зимний' && ctype !== 'особый' && ctype !== 'gaz')) return await message.reply(`📦 ВЫДАЧА КЕЙСОВ\n\n📌 /case [зимний/особый/gaz] [кол-во] @vk\n📌 /case [зимний/особый/gaz] [кол-во] всем`, replyParams());
+                if (!ctype || (ctype !== 'зимний' && ctype !== 'особый' && ctype !== 'gaz' && ctype !== 'газ')) return await message.reply(`📦 ВЫДАЧА КЕЙСОВ\n\n📌 /case [зимний/особый/gaz] [кол-во] @vk\n📌 /case [зимний/особый/gaz] [кол-во] всем`, replyParams());
+                const normType = (ctype === 'газ') ? 'gaz' : ctype;
                 if (tq === 'all' || tq === 'все' || tq === 'всем') {
                     const us = await dbAll("SELECT user_id FROM users WHERE user_id NOT IN (SELECT user_id FROM blacklist)");
                     for (const u of us) {
-                        if (ctype === 'зимний') await dbRun("UPDATE users SET winter_cases = COALESCE(winter_cases, 0) + ? WHERE user_id = ?", [amount, u.user_id]);
-                        else if (ctype === 'gaz') await dbRun("UPDATE users SET gaz_cases = COALESCE(gaz_cases, 0) + ? WHERE user_id = ?", [amount, u.user_id]);
+                        if (normType === 'зимний') await dbRun("UPDATE users SET winter_cases = COALESCE(winter_cases, 0) + ? WHERE user_id = ?", [amount, u.user_id]);
+                        else if (normType === 'gaz') await dbRun("UPDATE users SET gaz_cases = COALESCE(gaz_cases, 0) + ? WHERE user_id = ?", [amount, u.user_id]);
                         else { const sc = await dbGet("SELECT count FROM special_cases WHERE user_id = ?", [u.user_id]); await dbRun("REPLACE INTO special_cases (user_id, count) VALUES (?, ?)", [u.user_id, (sc ? sc.count : 0) + amount]); }
                     }
-                    return await message.reply(`✅ Всем по ${amount} ${ctype} кейс(ов)!`, replyParams());
+                    return await message.reply(`✅ Всем по ${amount} ${normType} кейс(ов)!`, replyParams());
                 }
                 let tid = message.hasReplyMessage ? message.replyMessage.senderId : null;
                 if (!tid && tq) tid = await resolveUserFromMessage({ hasReplyMessage: false }, tq);
                 if (!tid) return await message.reply("⚠️ Укажите пользователя или 'всем'.", replyParams());
-                if (ctype === 'зимний') await dbRun("UPDATE users SET winter_cases = COALESCE(winter_cases, 0) + ? WHERE user_id = ?", [amount, String(tid)]);
-                else if (ctype === 'gaz') await dbRun("UPDATE users SET gaz_cases = COALESCE(gaz_cases, 0) + ? WHERE user_id = ?", [amount, String(tid)]);
+                if (normType === 'зимний') await dbRun("UPDATE users SET winter_cases = COALESCE(winter_cases, 0) + ? WHERE user_id = ?", [amount, String(tid)]);
+                else if (normType === 'gaz') await dbRun("UPDATE users SET gaz_cases = COALESCE(gaz_cases, 0) + ? WHERE user_id = ?", [amount, String(tid)]);
                 else { const sc = await dbGet("SELECT count FROM special_cases WHERE user_id = ?", [String(tid)]); await dbRun("REPLACE INTO special_cases (user_id, count) VALUES (?, ?)", [String(tid), (sc ? sc.count : 0) + amount]); }
-                return await message.reply(`✅ ${await getFullName(tid)} — ${amount} ${ctype} кейс(ов)!`, replyParams());
+                return await message.reply(`✅ ${await getFullName(tid)} — ${amount} ${normType} кейс(ов)!`, replyParams());
             }
             if (cmdWord === 'resetall') {
                 if (!isOwnerOrDev) return await message.reply("❌ Нет прав.", replyParams());
@@ -2244,19 +2291,17 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                 return await message.reply(`✅ С ${await getFullName(targetId)} сняты предупреждения.`, replyParams());
             }
 
-            // ===== ANNOUNCE (фикс: ссылка на беседу + всем во все беседы если нет ссылки) =====
+            // ===== ANNOUNCE (ФИКС: ССЫЛКА + ВСЕМ ВО ВСЕ БЕСЕДЫ) =====
             if (cmdWord === 'announce') {
                 if (!isOwnerOrDev) return await message.reply("❌ Нет прав.", replyParams());
-                const fullText = text.replace(/^\/?(announce)\s*/i, '').trim();
+                const fullText = text.replace(/^\/?(announce|объявление|объявления|объявлений)\s*/i, '').trim();
                 const atts = message.attachments && message.attachments.length > 0 ? message.attachments.map(a => a.toString()).join(',') : null;
 
                 if (!fullText && !atts) {
                     return await message.reply(`📢 РАССЫЛКА ОБЪЯВЛЕНИЙ\n\n📌 Формат:\n/announce [ссылка] [текст]\n/announce всем [текст]\n/announce [текст] (в беседе → всем во все беседы + ЛС)\n\n📌 Примеры:\n/announce всем Текст объявления\n/announce https://vk.com/club123456 Текст\n/announce https://vk.com/im?sel=2000000123 Текст\n/announce https://vk.me/join/XXXX Текст\n/announce Текст (если писать в беседе)\n\n💡 ID беседы: /chatid`, replyParams());
                 }
 
-                // Хелпер: извлечь peer_id из ссылки
                 const extractPeerIdFromLink = async (link) => {
-                    // https://vk.com/club123 | https://vk.com/public123 | https://vk.com/im?sel=2000000123 | https://vk.me/join/XXXX | https://vk.com/write2000000123 | https://vk.com/conversation2000000123
                     try {
                         const l = link.toLowerCase();
                         let m;
@@ -2270,35 +2315,26 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                         if (m) return Number(m[1]) + 2000000000;
                         m = l.match(/vk\.(com|ru)\/gim(\d+)/);
                         if (m) return -Number(m[1]);
-                        // vk.me/join/...
                         if (l.includes('vk.me/join/')) {
-                            // Это ссылка на беседу — нужен API resolveScreenName для join-ссылки
-                            try {
-                                const token = link.split('/join/')[1];
-                                const r = await vk.api.utils.resolveScreenName({ screen_name: `join/${token}` });
-                                if (r && r.object_id) return Number(r.object_id) + 2000000000;
-                            } catch(e) {}
+                            try { const token = link.split('/join/')[1]; const r = await vk.api.utils.resolveScreenName({ screen_name: `join/${token}` }); if (r && r.object_id) return Number(r.object_id) + 2000000000; } catch(e) {}
                         }
-                        // Прямая числовая ссылка на беседу
                         m = link.match(/^(-?\d{9,})$/);
                         if (m) return Number(m[1]);
                     } catch(e) {}
                     return null;
                 };
 
-                // Всем
                 if (fullText.toLowerCase().startsWith('всем ') || fullText.toLowerCase().startsWith('все ')) {
                     const body = fullText.replace(/^всем\s+/i, '').trim();
                     if (!body && !atts) return await message.reply("❌ Укажите текст.", replyParams());
                     const allUsers = await dbAll("SELECT user_id FROM users");
-                    const allChats = await dbAll("SELECT DISTINCT peer_id FROM chat_messages WHERE peer_id > 2000000000");
+                    const allChats = await dbAll("SELECT DISTINCT peer_id FROM chat_messages WHERE CAST(peer_id AS INTEGER) > 2000000000");
                     let sc = 0;
                     for (const u of allUsers) { try { await vk.api.messages.send({ peer_id: u.user_id, message: `📢 ОБЪЯВЛЕНИЕ:\n${body}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9) }); sc++; } catch(e) {} }
-                    for (const c of allChats) { try { await vk.api.messages.send({ peer_id: c.peer_id, message: `📢 ОБЪЯВЛЕНИЕ:\n${body}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9) }); sc++; } catch(e) {} }
+                    for (const c of allChats) { try { await vk.api.messages.send({ peer_id: Number(c.peer_id), message: `📢 ОБЪЯВЛЕНИЕ:\n${body}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9) }); sc++; } catch(e) {} }
                     return await message.reply(`✅ Доставлено всем: ${sc}`, replyParams());
                 }
 
-                // Ссылка
                 const linkMatch = fullText.match(/^(https?:\/\/\S+)\s+([\s\S]+)$/);
                 if (linkMatch) {
                     const link = linkMatch[1];
@@ -2311,7 +2347,6 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                     } catch(e) { return await message.reply(`❌ Ошибка: ${e.message}`, replyParams()); }
                 }
 
-                // Прямой ID
                 const idMatch = fullText.match(/^(\d{10,})\s+([\s\S]+)$/);
                 if (idMatch) {
                     const targetPeerId = idMatch[1];
@@ -2322,21 +2357,15 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                     } catch(e) { return await message.reply(`❌ Ошибка: ${e.message}`, replyParams()); }
                 }
 
-                // Если написал в беседе без ID — во все беседы + всем ЛС
-                if (isRealChat) {
-                    try { await vk.api.messages.send({ peer_id: peerId, message: `📢 ОБЪЯВЛЕНИЕ:\n${fullText}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9), disable_mentions: 1 }); } catch(e) {}
-                    const allUsers = await dbAll("SELECT user_id FROM users");
-                    let sc = 0;
-                    for (const u of allUsers) { try { await vk.api.messages.send({ peer_id: u.user_id, message: `📢 ОБЪЯВЛЕНИЕ:\n${fullText}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9) }); sc++; } catch(e) {} }
-                    return await message.reply(`✅ Отправлено в беседу и ${sc} ЛС.`, replyParams());
-                }
-
-                // В ЛС без ID — только ЛС всем
+                // Без ссылки и без "всем" — всем во все беседы + всем в ЛС
+                const allChats = await dbAll("SELECT DISTINCT peer_id FROM chat_messages WHERE CAST(peer_id AS INTEGER) > 2000000000");
                 const allUsers = await dbAll("SELECT user_id FROM users");
                 let sc = 0;
+                for (const c of allChats) { try { await vk.api.messages.send({ peer_id: Number(c.peer_id), message: `📢 ОБЪЯВЛЕНИЕ:\n${fullText}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9), disable_mentions: 1 }); sc++; } catch(e) {} }
                 for (const u of allUsers) { try { await vk.api.messages.send({ peer_id: u.user_id, message: `📢 ОБЪЯВЛЕНИЕ:\n${fullText}`, attachment: atts || undefined, random_id: Math.floor(Math.random() * 1e9) }); sc++; } catch(e) {} }
-                return await message.reply(`✅ Доставлено в ЛС: ${sc}`, replyParams());
+                return await message.reply(`✅ Доставлено: ${sc} (все беседы + ЛС)`, replyParams());
             }
+
             if (cmdWord === 'freeze') {
                 if (!isOwnerOrDev) return await message.reply("❌ Нет прав.", replyParams());
                 const { targetId } = await getTargetAndReason(message, 'freeze');
@@ -2414,13 +2443,12 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                 const until = days > 0 ? Date.now() + days * 86400000 : 0;
                 await dbRun("REPLACE INTO chat_bans (user_id, peer_id, reason, until) VALUES (?, ?, ?, ?)", [String(targetId), String(peerId), reason, until]);
 
-                let kicked = false;
                 for (let i = 0; i < 5; i++) {
-                    try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); kicked = true; break; }
+                    try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); break; }
                     catch(e) { await new Promise(r => setTimeout(r, 1000)); }
                 }
                 const daysStr = days > 0 ? `на ${days} дн.` : 'навсегда';
-                const kickMsg = `🚫 Пользователь ${await getFullName(message.senderId)} исключил ${await getFullName(targetId)} ${daysStr} по причине: "${reason}"`;
+                const kickMsg = `🚫 Игрок ${await getFullName(targetId)} исключён из беседы, так как имеет блокировку в беседе ${daysStr}.\nПричина: ${reason || "не указана"}`;
                 try { await vk.api.messages.send({ peer_id: peerId, message: kickMsg, random_id: 0, disable_mentions: 1 }); } catch(e) {}
                 return await message.reply(`✅ Игрок ${await getFullName(targetId)} забанен ${daysStr} по причине: "${reason}"`, replyParams());
             }
@@ -2431,7 +2459,7 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
                 if (!targetId) return await message.reply("⚠️ Не найден.", replyParams());
                 if (targetId === ADMIN_ID) return await message.reply("❌ Нельзя.", replyParams());
                 if (!isRealChat) return await message.reply("❌ Только в беседе.", replyParams());
-                try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); return await message.reply(`${await getFullName(message.senderId)} исключил ${await getFullName(targetId)}.`, replyParams()); }
+                try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); return await message.reply(`${await getFullName(message.senderId)} исключил ${await getFullName(targetId)}.\nПричина: ${reason || "не указана"}`, replyParams()); }
                 catch (e) { return await message.reply(`⚠️ Не в беседе.`, replyParams()); }
             }
             if (cmdWord === 'logs') {
@@ -2573,7 +2601,7 @@ console.log("ЧАСТЬ 7 ЗАГРУЖЕНА");
 };
 
 console.log("ЧАСТЬ 8 ЗАГРУЖЕНА");
-// ==================== GAME ZONE BOT v2 — ЧАСТЬ 9 (ФИНАЛ: события, дроп, запуск) ====================
+// ==================== GAME ZONE BOT v2.1 — ЧАСТЬ 9/9 (ФИНАЛ: СОБЫТИЯ, ДРОП, ЗАПУСК) ====================
 
 // ==================== ОБРАБОТКА КНОПОК ====================
 vk.updates.on('message_event', async (context) => {
@@ -2723,7 +2751,6 @@ vk.updates.on('message_event', async (context) => {
             const cnt = cur ? cur.count : 0;
             if (cnt >= DROP_OPENS_PER_USER) return await safeAnswer({ type: 'show_snackbar', text: '❌ Вы уже открыли 3/3 в этом дропе', is_alert: true });
 
-            // Выдать награду
             const p = DROP_PRIZES[Math.floor(Math.random() * DROP_PRIZES.length)];
             let prizeText = '';
             if (p.type === 'money') { const v = Math.floor(Math.random() * (p.max - p.min + 1)) + p.min; await updateBalance(userId, v); prizeText = `💰 +${formatMoney(v)}$`; }
@@ -2766,10 +2793,10 @@ vk.updates.on('message_event', async (context) => {
             if (s === 'debts_plates') msg = `💳 DEBTS & PLATES\n\n💳 /givedebt [дней] [сумма] (ответом)\n💸 /repaydebt [сумма] (ответом)\n📋 /mydebts / /debts\n📜 /rulesdebts\n\n🚘 /buyplate [номер] [регион]\n🚗 /setplate [машина] [номер]\n🔧 /removeplate [номер]\n📋 /myplates\n📖 /rulesplates`;
             if (s === 'profile_reports') msg = `👤 PROFILE & REPORTS\n\n👤 /profile\n🏆 /top\n📊 /rep + /rep -\n💎 /premium\n🏓 /ping\n🆔 /chatid / /id\n🎁 /reward\n🚗 /mycars\n\n📩 /complaint [причина] (ответом)\n📩 /report [текст]`;
             if (s === 'rules_org') msg = `📜 RULES & ORGS\n\n📖 /rules\n📖 /rulesgame\n📖 /rulesrep\n📖 /rulesauction\n📖 /rulesbusiness\n📖 /rulesdebts\n📖 /rulesplates\n\n🏛️ /orgs\n🌍 /countries\n✅ /join [название]\n🚪 /leave страна\n🚪 /leave организация`;
-            if (s === 'drop') msg = `🎁 DROP\n\nКаждые 5 минут бот присылает дроп во все беседы!\n\n📌 Как работает:\n• Появляется сообщение «Дроп подарок началась!»\n• Внизу 3 кнопки «Открыть»\n• Каждый игрок может открыть 3 раза\n• Через 5 минут: «Дроп подарок закончился»\n\n💡 /drop — узнать когда следующий`;
+            if (s === 'drop') msg = `🎁 DROP\n\nКаждые 10 минут бот присылает дроп во все беседы!\n\n📌 Как работает:\n• Появляется сообщение «Дроп подарок началась!»\n• Внизу 3 кнопки «Открыть»\n• Каждый игрок может открыть 3 раза\n• Через 5 минут: «Дроп подарок закончился, ждем в следующем дропе»\n\n💡 /drop — узнать когда следующий`;
             if (s === 'story') msg = `📖 STORY\n\n📌 /story — открыть сюжет\n\n📋 Задания:\n1) Выдать реп 10 людям (/rep +)\n2) Написать 50 сообщений\n3) Иметь машину (/autosalon)\n\n🎁 Награды:\n💰 1кк\n⭐ 500 XP\n📈 +5 уровней\n🚗 Lada priora`;
             if (s === 'pass') msg = `🎫 BLACK PASS\n\n📌 /pass — открыть пасс\n\n📋 60 наград, 1 в день\n🎁 До 150кк + Bugatti Chiron на финале\n\n⚠️ Условия:\n• Подписка на сообщество\n• 10 дней в боте\n\n💡 После 60 наград — пасс закрывается`;
-            if (s === 'gaz') msg = `📦 GAZ CASE\n\n📌 /gzcase — инфо (только разработчики)\n📦 /open gaz case — открыть\n\n🎁 Награды:\n• 50кк, 10кк, 20кк, 40кк, 80кк, 90кк\n• 67 уровень\n• Скин Дед Мороз\n• Bugatti Veyron / Chiron\n• Автобус`;
+            if (s === 'gaz') msg = `📦 GAZ CASE\n\n📌 /gzcase — инфо\n📦 /open gaz case — открыть (если есть кейсы)\n\nВыдаёт кейсы: разработчик /case gaz [кол-во] @vk\n\n🎁 Награды:\n• 50кк, 10кк, 20кк, 40кк, 80кк, 90кк\n• 67 уровень\n• Скин Дед Мороз\n• Bugatti Veyron / Chiron\n• Автобус`;
             if (isLs) return await vk.api.messages.send({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), random_id: 0 });
             return await vk.api.messages.edit({ peer_id: peerId, message: msg, keyboard: getHelpBackKb(), conversation_message_id: context.conversationMessageId });
         }
@@ -3230,16 +3257,27 @@ vk.updates.on('message_event', async (context) => {
     } catch (e) { console.error("Callback Error:", e); await safeAnswer({ type: 'show_snackbar', text: '⚠️ Ошибка' }); }
 });
 
-// ==================== CHAT INVITE + АВТОПРОВЕРКА БАНОВ ====================
+// ==================== CHAT INVITE (ФИКС: КИК ЗА БАН + ПРАВИЛЬНОЕ СООБЩЕНИЕ) ====================
 vk.updates.on('chat_invite_user', async (context) => {
     if (context.memberId > 0) {
         const chatBan = await dbGet("SELECT reason, until FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
         if (chatBan) {
-            if (chatBan.until !== 0 && Date.now() > chatBan.until) { await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]); }
-            else {
-                let timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дн.`;
-                try { await vk.api.messages.send({ peer_id: context.peerId, message: `🚫 Пользователь ${await getFullName(context.memberId)} находится в блокировке в данной беседе ${timeStr}.\nПричина: ${chatBan.reason}`, random_id: 0, disable_mentions: 1 }); } catch(e) {}
-                for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 1000)); try { await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID }); break; } catch(e) {} }
+            if (chatBan.until !== 0 && Date.now() > chatBan.until) {
+                await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(context.memberId), String(context.peerId)]);
+            } else {
+                const timeStr = chatBan.until === 0 ? "навсегда" : `на ${Math.ceil((chatBan.until - Date.now()) / 86400000)} дн.`;
+                const reasonStr = chatBan.reason || "не указана";
+                try {
+                    await vk.api.messages.send({
+                        peer_id: context.peerId,
+                        message: `🚫 Игрок ${await getFullName(context.memberId)} исключён из беседы, так как имеет блокировку в беседе ${timeStr}.\nПричина: ${reasonStr}`,
+                        random_id: 0, disable_mentions: 1
+                    });
+                } catch(e) {}
+                for (let i = 0; i < 5; i++) {
+                    await new Promise(r => setTimeout(r, 1000));
+                    try { await vk.api.messages.removeChatUser({ chat_id: context.peerId - 2000000000, user_id: context.memberId, group_id: GROUP_ID }); break; } catch(e) {}
+                }
                 return;
             }
         }
@@ -3267,16 +3305,25 @@ vk.updates.on('chat_invite_user', async (context) => {
     }
 });
 
-// ==================== СТРАХОВКА: КИК ЗАБАНЕННЫХ ИЗ БЕСЕД ====================
+// ==================== СТРАХОВКА: АВТО-КИК ЗАБАНЕННЫХ ====================
 async function enforceChatBans() {
     try {
-        const bans = await dbAll("SELECT user_id, peer_id, until FROM chat_bans");
+        const bans = await dbAll("SELECT user_id, peer_id, until, reason FROM chat_bans");
         for (const b of bans) {
             if (b.until !== 0 && Date.now() > b.until) { await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [b.user_id, b.peer_id]); continue; }
             try {
                 const members = await vk.api.messages.getConversationMembers({ peer_id: Number(b.peer_id) });
                 const still = members.items.find(m => m.member_id == b.user_id);
                 if (still) {
+                    const timeStr = b.until === 0 ? "навсегда" : `на ${Math.ceil((b.until - Date.now()) / 86400000)} дн.`;
+                    const reasonStr = b.reason || "не указана";
+                    try {
+                        await vk.api.messages.send({
+                            peer_id: Number(b.peer_id),
+                            message: `🚫 Игрок ${await getFullName(b.user_id)} исключён из беседы, так как имеет блокировку в беседе ${timeStr}.\nПричина: ${reasonStr}`,
+                            random_id: 0, disable_mentions: 1
+                        });
+                    } catch(e) {}
                     for (let i = 0; i < 3; i++) { try { await vk.api.messages.removeChatUser({ chat_id: Number(b.peer_id) - 2000000000, user_id: Number(b.user_id), group_id: GROUP_ID }); break; } catch(e) { await new Promise(r => setTimeout(r, 500)); } }
                 }
             } catch(e) {}
@@ -3335,24 +3382,29 @@ async function processBusinesses() {
     } catch(e) { console.error("Business cleanup:", e); }
 }
 
-// ==================== ДРОП ПОДАРКОВ (рассылка по всем беседам) ====================
+// ==================== ДРОП ПОДАРКОВ (каждые 10 мин, длится 5 мин) ====================
 let dropProcessorLock = false;
 async function processDrops() {
     if (dropProcessorLock) return;
     dropProcessorLock = true;
     try {
         const now = Date.now();
-        // 1) Закрываем протухшие
+        // 1) Закрываем протухшие дропы — уведомление в беседу
         const expired = await dbAll("SELECT * FROM drops WHERE active = 1 AND ends_at < ?", [now]);
         for (const d of expired) {
             await dbRun("UPDATE drops SET active = 0 WHERE id = ?", [d.id]);
-            try { await vk.api.messages.send({ peer_id: Number(d.peer_id), message: `🎁 Дроп подарок закончился, ждем в следующем дропе`, random_id: 0, disable_mentions: 1 }); } catch(e) {}
+            try {
+                await vk.api.messages.send({
+                    peer_id: Number(d.peer_id),
+                    message: `🎁 Дроп подарок закончился, ждем в следующем дропе`,
+                    random_id: 0, disable_mentions: 1
+                });
+            } catch(e) {}
         }
-        // 2) Запускаем новый, если прошло 5 минут с последнего старта
+        // 2) Новый дроп каждые 10 минут
         const last = await dbGet("SELECT * FROM drops ORDER BY id DESC LIMIT 1");
         const needNew = !last || (now - last.started_at) >= DROP_INTERVAL_MS;
         if (needNew) {
-            // Все беседы, где писали
             const chats = await dbAll("SELECT DISTINCT peer_id FROM chat_messages WHERE CAST(peer_id AS INTEGER) > 2000000000");
             for (const c of chats) {
                 const pid = Number(c.peer_id);
@@ -3360,7 +3412,12 @@ async function processDrops() {
                 const r = await dbRun("INSERT INTO drops (peer_id, started_at, ends_at, active) VALUES (?, ?, ?, 1)", [String(pid), now, endsAt]);
                 const dropId = r.lastID;
                 try {
-                    await vk.api.messages.send({ peer_id: pid, message: `🎁 Дроп подарок началась!\n\n⏰ До конца дроп подарков осталось ${formatMMSS(DROP_DURATION_MS)}\n\n🎯 Успей открыть 3 раза! Награды: деньги, машины, кейсы, уровни, HP!`, keyboard: getDropKb(dropId), random_id: 0, disable_mentions: 1 });
+                    await vk.api.messages.send({
+                        peer_id: pid,
+                        message: `🎁 Дроп подарок началась!\n\n⏰ До конца дроп подарков осталось ${formatMMSS(DROP_DURATION_MS)}\n\n🎯 Успей открыть 3 раза! Награды: деньги, машины, кейсы, уровни, HP!`,
+                        keyboard: getDropKb(dropId),
+                        random_id: 0, disable_mentions: 1
+                    });
                 } catch(e) {}
             }
         }
@@ -3370,7 +3427,7 @@ async function processDrops() {
 
 // ==================== ЗАПУСК ====================
 console.log("=========================================");
-console.log("🎄 ЗАПУСК GAME ZONE BOT v2...");
+console.log("🎄 ЗАПУСК GAME ZONE BOT v2.1...");
 console.log("=========================================");
 
 vk.updates.startPolling().then(async () => {
