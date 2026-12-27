@@ -595,8 +595,7 @@ const getBankDaysKb = (authorId, what) => Keyboard.builder().inline()
     .callbackButton({ label: '20 дней', payload: { cmd: 'bank_days', what, days: 20, author: authorId }, color: Keyboard.PRIMARY_COLOR }).row()
     .callbackButton({ label: '30 дней', payload: { cmd: 'bank_days', what, days: 30, author: authorId }, color: Keyboard.POSITIVE_COLOR }).row()
     .callbackButton({ label: '🔙 Назад', payload: { cmd: 'bank_menu', author: authorId }, color: Keyboard.SECONDARY_COLOR }).toString();
-
-// ===== HELP (ФИКС Code №911: 6 рядов = 12 кнопок, не 7 рядов) =====
+// ФИКС Code №911: inline-клавиатура содержит максимум 10 кнопок
 const getHelpKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🎮 Games', payload: { cmd: 'help_menu', section: 'games' }, color: Keyboard.PRIMARY_COLOR })
     .callbackButton({ label: '💼 Economy', payload: { cmd: 'help_menu', section: 'eco' }, color: Keyboard.SECONDARY_COLOR }).row()
@@ -607,10 +606,7 @@ const getHelpKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🏠 Houses/Garages', payload: { cmd: 'help_menu', section: 'houses_garages' }, color: Keyboard.SECONDARY_COLOR })
     .callbackButton({ label: '💳 Debts/Plates', payload: { cmd: 'help_menu', section: 'debts_plates' }, color: Keyboard.SECONDARY_COLOR }).row()
     .callbackButton({ label: '👤 Profile/Reports', payload: { cmd: 'help_menu', section: 'profile_reports' }, color: Keyboard.SECONDARY_COLOR })
-    .callbackButton({ label: '📜 Rules/Org', payload: { cmd: 'help_menu', section: 'rules_org' }, color: Keyboard.SECONDARY_COLOR }).row()
-    .callbackButton({ label: '🎁 Events & More', payload: { cmd: 'help_menu', section: 'events' }, color: Keyboard.POSITIVE_COLOR })
-    .callbackButton({ label: '🔙 Back', payload: { cmd: 'help_start' }, color: Keyboard.SECONDARY_COLOR }).toString();
-
+    .callbackButton({ label: '📜 Rules/Org', payload: { cmd: 'help_menu', section: 'rules_org' }, color: Keyboard.SECONDARY_COLOR }).toString();
 // Подменю "Events & More" (Drop / Story / Pass / Gaz)
 const getHelpEventsKb = () => Keyboard.builder().inline()
     .callbackButton({ label: '🎁 Drop', payload: { cmd: 'help_menu', section: 'drop' }, color: Keyboard.POSITIVE_COLOR })
