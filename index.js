@@ -1,5 +1,5 @@
-// ==================== STAR MANAGER — ЧАТ-МЕНЕДЖЕР (v1.0) ====================
-// ЧАСТЬ 1/4 — конфиг, БД, утилиты, уровни доступа
+// ==================== STAR MANAGER — ЧАТ-МЕНЕДЖЕР (v1.3) ====================
+// ЧАСТЬ 1/3 — конфиг, БД, утилиты, права, HELP-тексты
 
 const { VK, Keyboard } = require('vk-io');
 const sqlite3 = require('sqlite3').verbose();
@@ -8,7 +8,6 @@ const path = require('path');
 
 console.log("ВЕРСИЯ NODE.JS:", process.version);
 
-// Токен оставляем твой
 const TOKEN = "vk1.a.AP1n2HYshIvxjIs4zgHk-8D9YhA5TfocGLGiegFtOPtiBsDsxtU2RY_4muinefxI4qPxKyUB-WaLyKE1BrqAYzPWmxWEBPCvmEoF4AESV9yVn1QOr_OglVaHUxk9ndwasEkxw7lZhl2POVPxMwY20-YsY1OKffhMa62Wn-lv-BoGsG9YmZE6CisTD2_AdJ4FniwDIIQsLajcxjzxW2U3S8YdITWeuQ2GKNmb1657HM0";
 const GROUP_ID = 243089386;
 const ADMIN_ID = 200005093141;
@@ -24,107 +23,32 @@ const dbGet = (q, p = []) => new Promise((res, rej) => db.get(q, p, (e, r) => e 
 const dbAll = (q, p = []) => new Promise((res, rej) => db.all(q, p, (e, r) => e ? rej(e) : res(r)));
 
 const userNameCache = new Map();
+const reportReplyStates = new Map();
+const reportSpamWarns = new Map();
+const banNotifyCache = new Map();
 
-// ==================== ИНИЦИАЛИЗАЦИЯ БД ====================
+// ==================== БД ====================
 async function initDB() {
-    // Пользователи
-    await dbRun(`CREATE TABLE IF NOT EXISTS users (
-        user_id TEXT PRIMARY KEY,
-        reg_date TEXT,
-        stats_msgs INTEGER DEFAULT 0
-    )`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY, reg_date TEXT, stats_msgs INTEGER DEFAULT 0)`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS chat_messages (peer_id TEXT, user_id TEXT, count INTEGER DEFAULT 0, PRIMARY KEY (peer_id, user_id))`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS chat_bans (user_id TEXT, peer_id TEXT, reason TEXT, until INTEGER DEFAULT 0, cmd_msg_id INTEGER DEFAULT 0, cmd_cmid INTEGER DEFAULT 0, bot_msg_id INTEGER DEFAULT 0, PRIMARY KEY (user_id, peer_id))`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS mutes (user_id TEXT, peer_id TEXT, mute_until INTEGER, reason TEXT, PRIMARY KEY (user_id, peer_id))`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS warns (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, peer_id TEXT, admin_id TEXT, reason TEXT, created_at INTEGER, active INTEGER DEFAULT 1, cmd_msg_id INTEGER DEFAULT 0, cmd_cmid INTEGER DEFAULT 0, bot_msg_id INTEGER DEFAULT 0)`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter_id TEXT, chat_id TEXT, text TEXT, status TEXT DEFAULT 'pending', created_at INTEGER)`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS staff (user_id TEXT, peer_id TEXT, level INTEGER DEFAULT 0, PRIMARY KEY (user_id, peer_id))`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS settings (peer_id TEXT PRIMARY KEY, rules TEXT)`);
+    await dbRun(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)`);
 
-    // Сообщения в беседах (для /top в беседе)
-    await dbRun(`CREATE TABLE IF NOT EXISTS chat_messages (
-        peer_id TEXT,
-        user_id TEXT,
-        count INTEGER DEFAULT 0,
-        PRIMARY KEY (peer_id, user_id)
-    )`);
+    try { await dbRun(`ALTER TABLE chat_bans ADD COLUMN cmd_cmid INTEGER DEFAULT 0`); } catch(e) {}
+    try { await dbRun(`ALTER TABLE chat_bans ADD COLUMN cmd_msg_id INTEGER DEFAULT 0`); } catch(e) {}
+    try { await dbRun(`ALTER TABLE chat_bans ADD COLUMN bot_msg_id INTEGER DEFAULT 0`); } catch(e) {}
+    try { await dbRun(`ALTER TABLE warns ADD COLUMN cmd_cmid INTEGER DEFAULT 0`); } catch(e) {}
+    try { await dbRun(`ALTER TABLE warns ADD COLUMN cmd_msg_id INTEGER DEFAULT 0`); } catch(e) {}
+    try { await dbRun(`ALTER TABLE warns ADD COLUMN bot_msg_id INTEGER DEFAULT 0`); } catch(e) {}
 
-    // Баны в беседе
-    await dbRun(`CREATE TABLE IF NOT EXISTS chat_bans (
-        user_id TEXT,
-        peer_id TEXT,
-        reason TEXT,
-        until INTEGER DEFAULT 0,
-        PRIMARY KEY (user_id, peer_id)
-    )`);
+    await dbRun(`UPDATE reports SET status = 'closed' WHERE status = 'pending' AND created_at < ?`, [Date.now() - 86400000]);
 
-    // Глобальные баны
-    await dbRun(`CREATE TABLE IF NOT EXISTS global_bans (
-        user_id TEXT PRIMARY KEY,
-        reason TEXT,
-        until INTEGER DEFAULT 0
-    )`);
-
-    // Муты в беседе
-    await dbRun(`CREATE TABLE IF NOT EXISTS mutes (
-        user_id TEXT,
-        peer_id TEXT,
-        mute_until INTEGER,
-        reason TEXT,
-        PRIMARY KEY (user_id, peer_id)
-    )`);
-
-    // Глобальные муты
-    await dbRun(`CREATE TABLE IF NOT EXISTS global_mutes (
-        user_id TEXT PRIMARY KEY,
-        mute_until INTEGER,
-        reason TEXT
-    )`);
-
-    // Варны
-    await dbRun(`CREATE TABLE IF NOT EXISTS warns (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id TEXT,
-        peer_id TEXT,
-        admin_id TEXT,
-        reason TEXT,
-        created_at INTEGER,
-        active INTEGER DEFAULT 1
-    )`);
-
-    // Жалобы (/report)
-    await dbRun(`CREATE TABLE IF NOT EXISTS reports (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        reporter_id TEXT,
-        chat_id TEXT,
-        text TEXT,
-        status TEXT DEFAULT 'pending',
-        created_at INTEGER
-    )`);
-
-    // Уровни прав (0..7, premium=8)
-    // peer_id = 'global' для глобальных прав
-    await dbRun(`CREATE TABLE IF NOT EXISTS staff (
-        user_id TEXT,
-        peer_id TEXT,
-        level INTEGER DEFAULT 0,
-        PRIMARY KEY (user_id, peer_id)
-    )`);
-
-    // Никнеймы
-    await dbRun(`CREATE TABLE IF NOT EXISTS nicknames (
-        user_id TEXT,
-        peer_id TEXT,
-        nick TEXT,
-        PRIMARY KEY (user_id, peer_id)
-    )`);
-
-    // Настройки беседы (правила и т.д.)
-    await dbRun(`CREATE TABLE IF NOT EXISTS settings (
-        peer_id TEXT PRIMARY KEY,
-        rules TEXT
-    )`);
-
-    // Метаданные (последние сообщения дропов/логов и т.п.)
-    await dbRun(`CREATE TABLE IF NOT EXISTS meta (
-        k TEXT PRIMARY KEY,
-        v TEXT
-    )`);
-
-    console.log("БД chat.db ГОТОВА");
+    console.log("БД chat.db ГОТОВА (v1.3)");
 }
 initDB();
 
@@ -150,66 +74,48 @@ function formatTimeLeft(ms) {
     return `${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor((s%3600)/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 }
 
+// ФИКС: время по МСК (Europe/Moscow), независимо от TZ сервера
+function formatMSK(ts) {
+    const d = new Date(Number(ts));
+    try {
+        const parts = new Intl.DateTimeFormat('ru-RU', {
+            timeZone: 'Europe/Moscow',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit'
+        }).formatToParts(d);
+        const get = (t) => parts.find(p => p.type === t)?.value || '';
+        return `${get('day')}.${get('month')}.${get('year')} ${get('hour')}:${get('minute')}`;
+    } catch (e) {
+        return d.toLocaleString('ru-RU');
+    }
+}
+
 function parseDuration(str) {
-    // 15m, 2h, 3d, 30m, 1d
     if (!str) return 0;
-    const m = String(str).toLowerCase().match(/^(\d+)([mhd])$/);
+    const m = String(str).toLowerCase().match(/^(\d+)([mhdмчд])$/);
     if (!m) return 0;
     const val = parseInt(m[1]);
     const unit = m[2];
-    if (unit === 'm') return val * 60 * 1000;
-    if (unit === 'h') return val * 60 * 60 * 1000;
-    if (unit === 'd') return val * 24 * 60 * 60 * 1000;
+    if (unit === 'm' || unit === 'м') return val * 60 * 1000;
+    if (unit === 'h' || unit === 'ч') return val * 60 * 60 * 1000;
+    if (unit === 'd' || unit === 'д') return val * 24 * 60 * 60 * 1000;
     return 0;
 }
 
-// ==================== УРОВНИ ДОСТУПА ====================
-// 0 - Пользователь
-// 1 - Следующий (младший модератор)
-// 2 - Модератор
-// 3 - Старший модератор (админ беседы VK автоматически = 3)
-// 4 - Администратор
-// 5 - Спец администратор
-// 6 - Руководитель
-// 7 - Владелец (ADMIN_ID = 7 глобально)
-// 8 - Premium
-
-const LEVEL_NAMES = {
-    0: 'Пользователь',
-    1: 'Следующий',
-    2: 'Модератор',
-    3: 'Старший модератор',
-    4: 'Администратор',
-    5: 'Спец администратор',
-    6: 'Руководитель',
-    7: 'Владелец',
-    8: 'Premium'
-};
-
-async function getUserLevel(userId, peerId, isVkAdmin = false) {
-    const uid = String(userId);
-    if (Number(userId) === ADMIN_ID) return 7;
-
-    // глобальный уровень
-    const gRow = await dbGet("SELECT level FROM staff WHERE user_id = ? AND peer_id = 'global'", [uid]);
-    const gLvl = gRow ? Number(gRow.level) : 0;
-
-    // уровень в беседе
-    let lLvl = 0;
-    if (peerId) {
-        const lRow = await dbGet("SELECT level FROM staff WHERE user_id = ? AND peer_id = ?", [uid, String(peerId)]);
-        lLvl = lRow ? Number(lRow.level) : 0;
-    }
-
-    let lvl = Math.max(gLvl, lLvl);
-
-    // Если пользователь — админ/владелец беседы VK, даём минимум 3 (если не установлен выше)
-    if (isVkAdmin && lvl < 3) lvl = 3;
-
-    return lvl;
+function banTimeStr(until) {
+    if (!until || until === 0) return "навсегда";
+    const left = until - Date.now();
+    if (left <= 0) return "навсегда";
+    return `на ${Math.ceil(left / 86400000)} дн.`;
 }
 
-// Быстрая проверка: является ли пользователь админом беседы VK
+// ==================== ПРАВА ====================
+const LEVEL_NAMES = {
+    0: 'Пользователь', 1: 'Следующий', 2: 'Модератор',
+    3: 'Старший модератор', 4: 'Администратор', 5: 'Спец администратор',
+    6: 'Руководитель', 7: 'Владелец', 8: 'Premium'
+};
+
 async function isVkChatAdmin(userId, peerId) {
     try {
         const members = await vk.api.messages.getConversationMembers({ peer_id: peerId });
@@ -218,151 +124,42 @@ async function isVkChatAdmin(userId, peerId) {
     } catch (e) { return false; }
 }
 
-// Проверка прав: минимальный уровень
+async function getUserLevel(userId, peerId, isVkAdmin = false) {
+    const uid = String(userId);
+    if (Number(userId) === ADMIN_ID) return 7;
+    const gRow = await dbGet("SELECT level FROM staff WHERE user_id = ? AND peer_id = 'global'", [uid]);
+    const gLvl = gRow ? Number(gRow.level) : 0;
+    let lLvl = 0;
+    if (peerId) {
+        const lRow = await dbGet("SELECT level FROM staff WHERE user_id = ? AND peer_id = ?", [uid, String(peerId)]);
+        lLvl = lRow ? Number(lRow.level) : 0;
+    }
+    let lvl = Math.max(gLvl, lLvl);
+    if (isVkAdmin && lvl < 3) lvl = 3;
+    return lvl;
+}
+
 async function hasLevel(userId, peerId, minLevel) {
     const isVkAdm = await isVkChatAdmin(userId, peerId);
     const lvl = await getUserLevel(userId, peerId, isVkAdm);
     return lvl >= minLevel ? lvl : 0;
 }
 
-console.log("ЧАСТЬ 1 ЗАГРУЖЕНА");
-// ==================== STAR MANAGER — ЧАСТЬ 2/4 (HELP + БАЗОВЫЕ КОМАНДЫ) ====================
-
-// ==================== ТЕКСТЫ /HELP (КАК НА СКРИНШОТАХ) ====================
+// ==================== HELP ТЕКСТЫ (КАК НА СКРИНАХ, БЕЗ ССЫЛКИ) ====================
 const HELP_PAGES = {
-    0: `⭐ Команды пользователя
-
-/id - Краткая информация пользователя.
-/stats - Статистика пользователя.
-/top - Топ активных пользователей.
-/q - Выйти из беседы.
-/premium - Информация о Premium.
-/bonus - Ежедневный бонус.
-/transfer - Передать монетки другому пользователю.
-/duel - Дуэль с пользователями.
-/cmd - Изменения названия команд.
-/chatid - Узнать ID беседы.
-/chats - Топ чатов.
-/guess - Угадать число.
-/rep - Изменить репутацию пользователя.
-/report (в личные сообщения) - Обратится в поддержку.
-/rps - Игра камень, ножницы, бумага.
-/shop - Магазин обмена Star-монеток.
-/rules - Правила беседы.`,
-
-    1: `⭐ Команды следующего
-
-/kick - Исключить пользователя.
-/mute - Заблокировать чат пользователю.
-/warn - Выдать предупреждение пользователю.
-/punish - Меню быстрых действий с пользователем.
-/clear - Очистить сообщение.
-/staff - Список администраторов беседы.
-/olist - пользователи онлайн.
-/getnick - Узнать пользователя по никнейму.
-/snick - Установить никнейм.
-/rnick - Удалить никнейм.
-/nlist - Список пользователей с никнеймами.
-/check - История наказаний пользователя.
-/scan - Сканировать ссылки на наличие вирусов.
-/invited - Количество приглашенных участников.
-/gnick - Просмотреть никнейм пользователя.`,
-
-    2: `⭐ Команды модератора
-
-/unmute - Снять блокировку чата.
-/unwarn - Снять предупреждение.
-/mutelist - Список пользователей с блокировкой чата.
-/warnlist - Список пользователей с предупреждениями.
-/setaccess - Выдать уровень прав пользователю.
-/delaccess - Снять уровень прав пользователю.`,
-
-    3: `⭐ Команды старшего модератора
-
-/ban - Заблокировать пользователя.
-/unban - Разблокировать пользователя.
-/kickmenu - Меню исключения пользователей.
-/banlist - Список заблокированных пользователей.
-/timeout [срок] - Режим тишины, можно на время (/timeout 15м).
-/zov - Вызвать всех участников беседы.
-/inactive - Исключить неактивных пользователей.
-/logs - Просмотреть логи пользователя.`,
-
-    4: `⭐ Команды администратора
-
-/gkick - Глобально исключить пользователя.
-/gban - Глобально заблокировать пользователя.
-/gunban - Глобально разблокировать пользователя.
-/gmute - Глобально ограничить чат пользователя.
-/gunmute - Глобально снять ограничение чата пользователю.
-/gwarn - Глобально выдать варн пользователю.
-/gunwarn - Глобально снять варн пользователю.
-/gsnick - Глобально установить никнейм пользователю.
-/grnick - Глобально удалить никнейм пользователю.
-/gzov - Глобально вызвать всех участников беседы.`,
-
-    5: `⭐ Команды спец администратора
-
-/skick - Исключить пользователя в группе бесед.
-/sban - Заблокировать пользователя в группе бесед.
-/sunban - Разблокировать пользователя в группе бесед.
-/ssnick - Установить никнейм пользователю в группе бесед.
-/srnick - Удалить никнейм пользователю в группе бесед,
-/szov - Вызвать участников в группе бесед.
-/chat - Информация о чате.
-/antitag - Запретить упоминание пользователя.
-/pin [срок] - Закрепить сообщение навсегда или на время (30м, 2ч, 3д).
-/unpin - Открепить сообщение.`,
-
-    6: `⭐ Команды руководителя
-
-/demote - Расформировать беседу.
-/gsetaccess - Выдать уровень прав пользователю глобально.
-/resetnick - удалить ники всех пользователей беседы.
-/resetaccess - удалить уровень прав всем пользователям беседы.
-/gdelaccess - Снять уровень прав пользователю глобально.
-/ssetaccess - Выдать уровень прав пользователю в группе бесед.
-/sdelaccess - Снять уровень прав пользователю в группе бесед.
-/notif - Настройка напоминаний в беседе.
-/purge - очищает беседу от ненужной информации.
-/rename - Изменить название беседы.
-/setrules - Установить правила беседы (ответом на сообщение).
-/delrules - Удалить правила беседы.
-/raid - Борьба со сливом беседы или массовыми приглашениями участников.`,
-
-    7: `⭐ Команды владельца
-
-/createlevel - Создать пользовательский уровень прав
-/levelmenu - Пользовательские уровни прав
-/setlevel - Выдать пользовательский уровень прав
-/dellevel - Снять пользовательский уровень прав
-/mygroups - Список созданных групп.
-/creategroup - Создать группу бесед.
-/delgroup - Удалить группу бесед.
-/async - Привязать беседу к глобальным беседам.
-/bind - Привязать беседу к группе бесед.
-/unbind - Отвязать беседу из группы бесед.
-/delasync - Отвязать беседу от глобальных бесед.
-/filter - Настройки фильтра слов.
-/filteradd - Добавить слово в фильтр.
-/filterdel - Удалить слово из фильтра.
-/listasync - Список глобальных бесед
-/giveowner - Передать права владельца.
-/settings - Настройки беседы.
-/import - Импортировать настройки из других бесед.
-/bindlist - Список привязанных к указанной группе бесед.`,
-
-    8: `⭐ Команды Premium
-
-/premium - Информация о Premium.
-/bonus - Ежедневный бонус.
-/transfer - Передать монетки другому пользователю.`
+    0: `⭐ Команды пользователя\n\n/id - Краткая информация пользователя.\n/stats - Статистика пользователя.\n/top - Топ активных пользователей.\n/q - Выйти из беседы.\n/premium - Информация о Premium.\n/bonus - Ежедневный бонус.\n/transfer - Передать монетки другому пользователю.\n/duel - Дуэль с пользователями.\n/cmd - Изменения названия команд.\n/chatid - Узнать ID беседы.\n/chats - Топ чатов.\n/guess - Угадать число.\n/rep - Изменить репутацию пользователя.\n/report (в личные сообщения) - Обратится в поддержку.\n/rps - Игра камень, ножницы, бумага.\n/shop - Магазин обмена Star-монеток.\n/rules - Правила беседы.`,
+    1: `⭐ Команды следующего\n\n/kick - Исключить пользователя.\n/mute - Заблокировать чат пользователю.\n/warn - Выдать предупреждение пользователю.\n/punish - Меню быстрых действий с пользователем.\n/clear - Очистить сообщение.\n/staff - Список администраторов беседы.\n/olist - пользователи онлайн.\n/getnick - Узнать пользователя по никнейму.\n/snick - Установить никнейм.\n/rnick - Удалить никнейм.\n/nlist - Список пользователей с никнеймами.\n/check - История наказаний пользователя.\n/scan - Сканировать ссылки на наличие вирусов.\n/invited - Количество приглашенных участников.\n/gnick - Просмотреть никнейм пользователя.`,
+    2: `⭐ Команды модератора\n\n/unmute - Снять блокировку чата.\n/unwarn - Снять предупреждение.\n/mutelist - Список пользователей с блокировкой чата.\n/warnlist - Список пользователей с предупреждениями.\n/setaccess - Выдать уровень прав пользователю.\n/delaccess - Снять уровень прав пользователю.`,
+    3: `⭐ Команды старшего модератора\n\n/ban - Заблокировать пользователя.\n/unban - Разблокировать пользователя.\n/kickmenu - Меню исключения пользователей.\n/banlist - Список заблокированных пользователей.\n/timeout [срок] - Режим тишины, можно на время (/timeout 15м).\n/zov - Вызвать всех участников беседы.\n/inactive - Исключить неактивных пользователей.\n/logs - Просмотреть логи пользователя.`,
+    4: `⭐ Команды администратора\n\n/gkick - Глобально исключить пользователя.\n/gban - Глобально заблокировать пользователя.\n/gunban - Глобально разблокировать пользователя.\n/gmute - Глобально ограничить чат пользователя.\n/gunmute - Глобально снять ограничение чата пользователю.\n/gwarn - Глобально выдать варн пользователю.\n/gunwarn - Глобально снять варн пользователю.\n/gsnick - Глобально установить никнейм пользователю.\n/grnick - Глобально удалить никнейм пользователю.\n/gzov - Глобально вызвать всех участников беседы.`,
+    5: `⭐ Команды спец администратора\n\n/skick - Исключить пользователя в группе бесед.\n/sban - Заблокировать пользователя в группе бесед.\n/sunban - Разблокировать пользователя в группе бесед.\n/ssnick - Установить никнейм пользователю в группе бесед.\n/srnick - Удалить никнейм пользователю в группе бесед,\n/szov - Вызвать участников в группе бесед.\n/chat - Информация о чате.\n/antitag - Запретить упоминание пользователя.\n/pin [срок] - Закрепить сообщение навсегда или на время (30м, 2ч, 3д).\n/unpin - Открепить сообщение.`,
+    6: `⭐ Команды руководителя\n\n/demote - Расформировать беседу.\n/gsetaccess - Выдать уровень прав пользователю глобально.\n/resetnick - удалить ники всех пользователей беседы.\n/resetaccess - удалить уровень прав всем пользователям беседы.\n/gdelaccess - Снять уровень прав пользователю глобально.\n/ssetaccess - Выдать уровень прав пользователю в группе бесед.\n/sdelaccess - Снять уровень прав пользователю в группе бесед.\n/notif - Настройка напоминаний в беседе.\n/purge - очищает беседу от ненужной информации.\n/rename - Изменить название беседы.\n/setrules - Установить правила беседы (ответом на сообщение).\n/delrules - Удалить правила беседы.\n/raid - Борьба со сливом беседы или массовыми приглашениями участников.`,
+    7: `⭐ Команды владельца\n\n/createlevel - Создать пользовательский уровень прав\n/levelmenu - Пользовательские уровни прав\n/setlevel - Выдать пользовательский уровень прав\n/dellevel - Снять пользовательский уровень прав\n/mygroups - Список созданных групп.\n/creategroup - Создать группу бесед.\n/delgroup - Удалить группу бесед.\n/async - Привязать беседу к глобальным беседам.\n/bind - Привязать беседу к группе бесед.\n/unbind - Отвязать беседу из группы бесед.\n/delasync - Отвязать беседу от глобальных бесед.\n/filter - Настройки фильтра слов.\n/filteradd - Добавить слово в фильтр.\n/filterdel - Удалить слово из фильтра.\n/listasync - Список глобальных бесед\n/giveowner - Передать права владельца.\n/settings - Настройки беседы.\n/import - Импортировать настройки из других бесед.\n/bindlist - Список привязанных к указанной группе бесед.`,
+    8: `⭐ Команды Premium\n\n/premium - Информация о Premium.\n/bonus - Ежедневный бонус.\n/transfer - Передать монетки другому пользователю.`
 };
 
-// ==================== КЛАВИАТУРА /HELP (КНОПКИ УРОВНЕЙ) ====================
 function buildHelpKeyboard(activeLevel = 0) {
     const kb = Keyboard.builder().inline();
-
     for (let i = 0; i <= 7; i++) {
         kb.callbackButton({
             label: `Уровень ${i}`,
@@ -371,47 +168,162 @@ function buildHelpKeyboard(activeLevel = 0) {
         });
         if (i % 2 === 1) kb.row();
     }
-
     kb.callbackButton({
         label: 'Premium',
         payload: { cmd: 'help_level', level: '8' },
         color: Number(activeLevel) === 8 ? Keyboard.POSITIVE_COLOR : Keyboard.SECONDARY_COLOR
     });
-
     return kb.toString();
 }
 
-// ==================== ОБРАБОТЧИК СООБЩЕНИЙ ====================
-const messageNewHandler = async (message) => {
+console.log("ЧАСТЬ 1 ЗАГРУЖЕНА");
+// ==================== STAR MANAGER — ЧАСТЬ 2/3 (mainHandler) ====================
+
+// ---- Алиасы русских команд ----
+const CMD_ALIASES = {
+    'хелп': 'help', 'помощь': 'help', 'команды': 'help', 'начать': 'help',
+    'ид': 'id', 'чатид': 'chatid', 'статистика': 'stats', 'статы': 'stats',
+    'топ': 'top', 'правила': 'rules', 'репорт': 'report', 'жалоба': 'report',
+    'стафф': 'staff', 'персонал': 'staff', 'очистить': 'clear',
+    'кик': 'kick', 'бан': 'ban', 'разбан': 'unban', 'мут': 'mute', 'размут': 'unmute',
+    'варн': 'warn', 'пред': 'warn', 'снятьварн': 'unwarn', 'снятьпред': 'unwarn',
+    'варнлист': 'warnlist', 'банлист': 'banlist', 'мутлист': 'mutelist',
+    'выдатьправа': 'setaccess', 'снятьправа': 'delaccess',
+    'таймаут': 'timeout', 'логи': 'logs', 'зов': 'zov',
+    'закрепить': 'pin', 'открепить': 'unpin', 'переименовать': 'rename',
+    'правилабеседы': 'setrules', 'удалитьправила': 'delrules'
+};
+
+// ---- Безопасное удаление сообщения ----
+async function deleteChatMessage(peerId, message) {
+    let deleted = false;
+    if (message.conversationMessageId) {
+        try {
+            await vk.api.messages.delete({ peer_id: peerId, cmids: [message.conversationMessageId], delete_for_all: 1 });
+            deleted = true;
+        } catch (e) {}
+    }
+    if (!deleted && message.id) {
+        try {
+            await vk.api.messages.delete({ message_ids: [message.id], delete_for_all: 1 });
+            deleted = true;
+        } catch (e) {}
+    }
+    if (!deleted) {
+        console.log(`[DELETE FAIL] peer=${peerId} cmid=${message.conversationMessageId} id=${message.id}`);
+    }
+    return deleted;
+}
+
+async function resolveTarget(message, parts, skipWords = 1) {
+    if (message.hasReplyMessage) return message.replyMessage.senderId;
+    const rest = parts.slice(skipWords).join(' ').trim();
+    if (!rest) return null;
+
+    let m = rest.match(/\[id(\d+)\|/i);
+    if (m) return parseInt(m[1]);
+
+    m = rest.match(/@id(\d+)/i);
+    if (m) return parseInt(m[1]);
+
+    m = rest.match(/@([a-zA-Z0-9._]+)/i);
+    if (m) {
+        try {
+            const r = await vk.api.utils.resolveScreenName({ screen_name: m[1] });
+            if (r && r.type === 'user') return r.object_id;
+        } catch(e) {}
+    }
+
+    m = rest.match(/\b(\d{5,})\b/);
+    if (m) return parseInt(m[1]);
+
+    return null;
+}
+
+async function getActiveWarnCount(userId, peerId) {
+    const r = await dbGet(
+        "SELECT COUNT(*) as c FROM warns WHERE user_id = ? AND peer_id = ? AND active = 1",
+        [String(userId), String(peerId)]
+    );
+    return r ? r.c : 0;
+}
+
+// ==================== ГЛАВНЫЙ ОБРАБОТЧИК ====================
+const mainHandler = async (message) => {
     if (message.isOutbox || message.senderId < 0) return;
 
+    const userId = message.senderId;
+    const peerId = message.peerId;
+    const isLs = (peerId === userId);
+    const isChat = !isLs;
+    const text = message.text ? message.text.trim() : '';
+
     try {
-        const userId = message.senderId;
-        const peerId = message.peerId;
-        const isLs = (peerId === userId);
-        const isChat = !isLs;
-
-        const text = message.text ? message.text.trim() : '';
-        if (!text.startsWith('/')) {
-            // Считаем сообщения в беседе (для /top)
-            if (isChat) {
-                const ex = await dbGet("SELECT count FROM chat_messages WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
-                if (ex) await dbRun("UPDATE chat_messages SET count = count + 1 WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
-                else await dbRun("INSERT INTO chat_messages (peer_id, user_id, count) VALUES (?, ?, 1)", [String(peerId), String(userId)]);
-
-                const u = await dbGet("SELECT user_id FROM users WHERE user_id = ?", [String(userId)]);
-                if (u) await dbRun("UPDATE users SET stats_msgs = stats_msgs + 1 WHERE user_id = ?", [String(userId)]);
-                else await dbRun("INSERT INTO users (user_id, reg_date, stats_msgs) VALUES (?, ?, 1)", [String(userId), new Date().toLocaleDateString('ru-RU')]);
+        // ---- Проверка бана в беседе ----
+        if (isChat && userId !== ADMIN_ID) {
+            const ban = await dbGet("SELECT reason, until FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
+            if (ban) {
+                if (ban.until !== 0 && Date.now() > ban.until) {
+                    await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
+                } else {
+                    for (let i = 0; i < 5; i++) {
+                        try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: userId, group_id: GROUP_ID }); break; }
+                        catch (e) { await new Promise(r => setTimeout(r, 500)); }
+                    }
+                    return;
+                }
             }
-            return;
         }
+
+        // ---- Проверка мута: удаляем сообщения ----
+        if (isChat && userId !== ADMIN_ID) {
+            const mute = await dbGet("SELECT mute_until FROM mutes WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
+            if (mute) {
+                if (Date.now() < mute.mute_until) {
+                    await deleteChatMessage(peerId, message);
+                    return;
+                } else {
+                    await dbRun("DELETE FROM mutes WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
+                }
+            }
+        }
+
+        // ---- Проверка таймаута (режим тишины) ----
+        if (isChat && userId !== ADMIN_ID) {
+            const toRow = await dbGet("SELECT v FROM meta WHERE k = ?", [`timeout_${peerId}`]);
+            if (toRow && Number(toRow.v) > Date.now()) {
+                const lvl = await getUserLevel(userId, peerId, false);
+                if (lvl < 3) {
+                    await deleteChatMessage(peerId, message);
+                    return;
+                }
+            }
+        }
+
+        // ---- Счётчик сообщений ----
+        if (isChat) {
+            const ex = await dbGet("SELECT count FROM chat_messages WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
+            if (ex) await dbRun("UPDATE chat_messages SET count = count + 1 WHERE peer_id = ? AND user_id = ?", [String(peerId), String(userId)]);
+            else await dbRun("INSERT INTO chat_messages (peer_id, user_id, count) VALUES (?, ?, 1)", [String(peerId), String(userId)]);
+
+            const u = await dbGet("SELECT user_id FROM users WHERE user_id = ?", [String(userId)]);
+            if (u) await dbRun("UPDATE users SET stats_msgs = stats_msgs + 1 WHERE user_id = ?", [String(userId)]);
+            else await dbRun("INSERT INTO users (user_id, reg_date, stats_msgs) VALUES (?, ?, 1)", [String(userId), new Date().toLocaleDateString('ru-RU')]);
+        }
+
+        // ---- Если не команда — выходим ----
+        if (!text.startsWith('/')) return;
 
         const cleanText = text.replace(/^\//, '').trim().toLowerCase();
         const parts = cleanText.split(/\s+/);
-        const cmd = parts[0];
+        let cmd = parts[0];
+
+        if (CMD_ALIASES[cmd]) cmd = CMD_ALIASES[cmd];
+
+        const replyP = { disable_mentions: 1 };
 
         // ===== /help =====
-        if (cmd === 'help' || cmd === 'start') {
+        if (cmd === 'help') {
             const kb = buildHelpKeyboard(0);
             return await message.reply({
                 message: HELP_PAGES[0],
@@ -425,7 +337,7 @@ const messageNewHandler = async (message) => {
             let targetId = userId;
             if (message.hasReplyMessage) targetId = message.replyMessage.senderId;
             else if (parts[1]) {
-                const r = await resolveUserFromText(parts.slice(1).join(' '));
+                const r = await resolveTarget(message, parts, 1);
                 if (r) targetId = r;
             }
 
@@ -441,10 +353,10 @@ const messageNewHandler = async (message) => {
 
         // ===== /chatid =====
         if (cmd === 'chatid') {
-            return await message.reply(`🆔 ID этой беседы: ${peerId}`, { disable_mentions: 1 });
+            return await message.reply(`🆔 ID этой беседы: ${peerId}`, replyP);
         }
 
-        // ===== /stats =====
+        // ===== /stats (варны X/3, время МСК) =====
         if (cmd === 'stats') {
             let targetId = userId;
             if (message.hasReplyMessage) targetId = message.replyMessage.senderId;
@@ -459,88 +371,94 @@ const messageNewHandler = async (message) => {
             const muted = await dbGet("SELECT mute_until FROM mutes WHERE user_id = ? AND peer_id = ?", [String(targetId), String(peerId)]);
 
             let banStr = 'Нет';
-            if (banned) {
-                banStr = banned.until === 0 ? 'Навсегда' : `До ${new Date(banned.until).toLocaleString('ru-RU')}`;
-            }
+            if (banned) banStr = banned.until === 0 ? 'Навсегда' : `До ${formatMSK(banned.until)} (МСК)`;
+
             let muteStr = 'Нет';
             if (muted && muted.mute_until > Date.now()) {
-                muteStr = `До ${new Date(muted.mute_until).toLocaleString('ru-RU')} (${formatTimeLeft(muted.mute_until - Date.now())})`;
+                muteStr = `До ${formatMSK(muted.mute_until)} (МСК) | ${formatTimeLeft(muted.mute_until - Date.now())}`;
             }
 
             return await message.reply({
-                message: `📊 Статистика\n👤 ${await getFullName(targetId)}\n\n💬 Сообщений в беседе: ${chatCnt ? chatCnt.count : 0}\n🌍 Всего сообщений: ${u ? (u.stats_msgs || 0) : 0}\n⚠️ Варнов: ${warns ? warns.c : 0}/2\n🚫 Бан: ${banStr}\n🔇 Мут: ${muteStr}`,
+                message: `📊 Статистика\n👤 ${await getFullName(targetId)}\n\n💬 Сообщений в беседе: ${chatCnt ? chatCnt.count : 0}\n🌍 Всего сообщений: ${u ? (u.stats_msgs || 0) : 0}\n⚠️ Варнов: ${warns ? warns.c : 0}/3\n🚫 Бан: ${banStr}\n🔇 Мут: ${muteStr}`,
                 disable_mentions: 1
             });
         }
 
         // ===== /top =====
         if (cmd === 'top') {
+            const emojis = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];
+
             if (isChat) {
                 const rows = await dbAll(
                     "SELECT user_id, count FROM chat_messages WHERE peer_id = ? ORDER BY count DESC LIMIT 10",
                     [String(peerId)]
                 );
-                if (rows.length === 0) return await message.reply("📊 Топ беседы пуст.", { disable_mentions: 1 });
+                if (rows.length === 0) return await message.reply("📊 Топ беседы пуст.", replyP);
 
-                const emojis = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];
                 let out = `🏆 ТОП 10 АКТИВНЫХ В БЕСЕДЕ\n\n`;
                 for (let i = 0; i < rows.length; i++) {
                     out += `${emojis[i]} ${await getFullName(rows[i].user_id)} — ${rows[i].count} сообщ.\n`;
                 }
-                return await message.reply(out, { disable_mentions: 1 });
+                return await message.reply(out, replyP);
             } else {
                 const rows = await dbAll("SELECT user_id, stats_msgs FROM users ORDER BY stats_msgs DESC LIMIT 10");
-                if (rows.length === 0) return await message.reply("📊 Глобальный топ пуст.", { disable_mentions: 1 });
+                if (rows.length === 0) return await message.reply("📊 Глобальный топ пуст.", replyP);
 
-                const emojis = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];
                 let out = `🏆 ГЛОБАЛЬНЫЙ ТОП 10\n\n`;
                 for (let i = 0; i < rows.length; i++) {
                     out += `${emojis[i]} ${await getFullName(rows[i].user_id)} — ${rows[i].stats_msgs} сообщ.\n`;
                 }
-                return await message.reply(out, { disable_mentions: 1 });
+                return await message.reply(out, replyP);
             }
         }
 
         // ===== /rules =====
         if (cmd === 'rules') {
-            if (!isChat) return await message.reply("❌ Команда только для беседы.", { disable_mentions: 1 });
+            if (!isChat) return await message.reply("❌ Команда только для беседы.", replyP);
             const s = await dbGet("SELECT rules FROM settings WHERE peer_id = ?", [String(peerId)]);
-            if (!s || !s.rules) return await message.reply("📜 Правила беседы не установлены.", { disable_mentions: 1 });
-            return await message.reply(`📜 ПРАВИЛА БЕСЕДЫ\n\n${s.rules}`, { disable_mentions: 1 });
+            if (!s || !s.rules) return await message.reply("📜 Правила беседы не установлены.", replyP);
+            return await message.reply(`📜 ПРАВИЛА БЕСЕДЫ\n\n${s.rules}`, replyP);
         }
 
-        // ===== /report =====
+        // ===== /report (ФИКС) =====
         if (cmd === 'report') {
             const reasonText = parts.slice(1).join(' ').trim();
-            if (!reasonText) return await message.reply("❌ Формат: /report [текст жалобы]\nПример: /report Нарушение правил беседы", { disable_mentions: 1 });
+            if (!reasonText) return await message.reply("❌ Формат: /report [текст жалобы]\nПример: /report Нарушение правил", replyP);
+
+            await dbRun("UPDATE reports SET status = 'closed' WHERE status = 'pending' AND created_at < ?", [Date.now() - 86400000]);
 
             const pr = await dbGet("SELECT id FROM reports WHERE reporter_id = ? AND status = 'pending'", [String(userId)]);
-            if (pr) return await message.reply("❌ У вас уже есть активный репорт. Ожидайте ответа.", { disable_mentions: 1 });
+            if (pr) return await message.reply("❌ У вас уже есть активный репорт. Ожидайте ответа.", replyP);
 
             const r = await dbRun(
                 "INSERT INTO reports (reporter_id, chat_id, text, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
                 [String(userId), String(peerId), reasonText, Date.now()]
             );
+            const repId = r.lastID;
 
             try {
                 const kb = Keyboard.builder().inline()
-                    .callbackButton({ label: '✍️ Ответить', payload: { cmd: 'report_reply', id: String(r.lastID) }, color: Keyboard.PRIMARY_COLOR })
-                    .callbackButton({ label: '🚫 Спам', payload: { cmd: 'report_spam', id: String(r.lastID) }, color: Keyboard.NEGATIVE_COLOR });
+                    .callbackButton({ label: '✍️ Ответить', payload: { cmd: 'report_reply', id: String(repId) }, color: Keyboard.PRIMARY_COLOR })
+                    .callbackButton({ label: '🚫 Спам', payload: { cmd: 'report_spam', id: String(repId) }, color: Keyboard.NEGATIVE_COLOR })
+                    .callbackButton({ label: '✅ Закрыть', payload: { cmd: 'report_close', id: String(repId) }, color: Keyboard.POSITIVE_COLOR });
 
                 await vk.api.messages.send({
                     peer_id: ADMIN_ID,
-                    message: `📩 НОВЫЙ РЕПОРТ #${r.lastID}\nОт: ${await getFullName(userId)}\nЧат: ${peerId}\n\n${reasonText}`,
+                    message: `📩 НОВЫЙ РЕПОРТ #${repId}\nОт: ${await getFullName(userId)}\nЧат: ${peerId}\nВремя: ${formatMSK(Date.now())} (МСК)\n\n${reasonText}`,
                     keyboard: kb.toString(),
                     random_id: 0
                 });
-            } catch (e) {}
-
-            return await message.reply(`✅ Репорт #${r.lastID} отправлен администрации.`, { disable_mentions: 1 });
+                return await message.reply(`✅ Репорт #${repId} отправлен администрации.`, replyP);
+            } catch (e) {
+                console.error("[REPORT SEND ERROR]", e);
+                await dbRun("DELETE FROM reports WHERE id = ?", [repId]);
+                return await message.reply("❌ Не удалось отправить репорт. Попробуйте позже.", replyP);
+            }
         }
 
         // ===== /staff =====
         if (cmd === 'staff') {
-            if (!isChat) return await message.reply("❌ Только в беседе.", { disable_mentions: 1 });
+            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
 
             const staffRows = await dbAll("SELECT user_id, level FROM staff WHERE peer_id = ? ORDER BY level DESC", [String(peerId)]);
             let out = `👑 АДМИНИСТРАЦИЯ БЕСЕДЫ\n\n`;
@@ -548,8 +466,8 @@ const messageNewHandler = async (message) => {
             try {
                 const members = await vk.api.messages.getConversationMembers({ peer_id: peerId });
                 const vkAdmins = members.items.filter(m => m.is_admin || m.is_owner).map(m => String(m.member_id));
-
                 const allIds = [...new Set([...staffRows.map(s => s.user_id), ...vkAdmins])];
+
                 for (const id of allIds) {
                     let lvl = 0;
                     const sr = staffRows.find(s => s.user_id === id);
@@ -563,14 +481,14 @@ const messageNewHandler = async (message) => {
                 }
             }
 
-            return await message.reply(out, { disable_mentions: 1 });
+            return await message.reply(out, replyP);
         }
 
         // ===== /clear =====
         if (cmd === 'clear') {
-            if (!message.hasReplyMessage) return await message.reply("❌ Ответьте на сообщение, которое нужно очистить.", { disable_mentions: 1 });
+            if (!message.hasReplyMessage) return await message.reply("❌ Ответьте на сообщение, которое нужно очистить.", replyP);
             const lvl = await hasLevel(userId, peerId, 1);
-            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 1+).", { disable_mentions: 1 });
+            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 1+).", replyP);
 
             try {
                 await vk.api.messages.delete({ peer_id: peerId, cmids: [message.replyMessage.conversationMessageId], delete_for_all: 1 });
@@ -580,91 +498,6 @@ const messageNewHandler = async (message) => {
             return;
         }
 
-        // Остальные команды обрабатываются в Части 3/4 (модерация + warn + ban)
-
-    } catch (e) {
-        console.error("Ошибка messageNewHandler:", e);
-    }
-};
-
-// Вспомогательная функция: найти юзера по @нику / ссылке / id
-async function resolveUserFromText(str) {
-    if (!str) return null;
-    const im = str.match(/\[id(\d+)\|/i);
-    if (im) return parseInt(im[1]);
-    const mm = str.match(/@([a-zA-Z0-9._]+)/i);
-    if (mm) {
-        try {
-            const r = await vk.api.utils.resolveScreenName({ screen_name: mm[1] });
-            if (r.type === 'user') return r.object_id;
-        } catch (e) {}
-    }
-    const idMatch = str.match(/\b(\d{5,})\b/);
-    if (idMatch) return parseInt(idMatch[1]);
-    return null;
-}
-
-console.log("ЧАСТЬ 2 ЗАГРУЖЕНА");
-// ==================== STAR MANAGER — ЧАСТЬ 3/4 (МОДЕРАЦИЯ + WARN) ====================
-
-function banTimeStr(until) {
-    if (!until || until === 0) return "навсегда";
-    const left = until - Date.now();
-    if (left <= 0) return "навсегда";
-    return `на ${Math.ceil(left / 86400000)} дн.`;
-}
-
-async function resolveTarget(message, parts, skipWords = 1) {
-    if (message.hasReplyMessage) return message.replyMessage.senderId;
-    const rest = parts.slice(skipWords).join(' ').trim();
-    if (!rest) return null;
-
-    // [id123|Name]
-    let m = rest.match(/\[id(\d+)\|/i);
-    if (m) return parseInt(m[1]);
-
-    // @id123
-    m = rest.match(/@id(\d+)/i);
-    if (m) return parseInt(m[1]);
-
-    // @username
-    m = rest.match(/@([a-zA-Z0-9._]+)/i);
-    if (m) {
-        try {
-            const r = await vk.api.utils.resolveScreenName({ screen_name: m[1] });
-            if (r && r.type === 'user') return r.object_id;
-        } catch(e) {}
-    }
-
-    // просто число
-    m = rest.match(/\b(\d{5,})\b/);
-    if (m) return parseInt(m[1]);
-
-    return null;
-}
-
-async function getActiveWarnCount(userId, peerId) {
-    const r = await dbGet("SELECT COUNT(*) as c FROM warns WHERE user_id = ? AND peer_id = ? AND active = 1", [String(userId), String(peerId)]);
-    return r ? r.c : 0;
-}
-
-const moderationHandler = async (message) => {
-    if (message.isOutbox || message.senderId < 0) return;
-    const text = message.text ? message.text.trim() : '';
-    if (!text.startsWith('/')) return;
-
-    const userId = message.senderId;
-    const peerId = message.peerId;
-    const isLs = (peerId === userId);
-    const isChat = !isLs;
-
-    const cleanText = text.replace(/^\//, '').trim().toLowerCase();
-    const parts = cleanText.split(/\s+/);
-    const cmd = parts[0];
-
-    const replyP = { disable_mentions: 1 };
-
-    try {
         // ===== /kick =====
         if (cmd === 'kick') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
@@ -672,21 +505,23 @@ const moderationHandler = async (message) => {
             if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 1+).", replyP);
 
             const targetId = await resolveTarget(message, parts, 1);
-            if (!targetId) return await message.reply("❌ Укажите пользователя: /kick @user [причина] или ответом.", replyP);
+            if (!targetId) return await message.reply("❌ Укажите пользователя: /kick @user [причина].", replyP);
             if (targetId === ADMIN_ID) return await message.reply("❌ Нельзя кикнуть владельца.", replyP);
             if (targetId < 0) return await message.reply("❌ Нельзя кикнуть сообщество/бота.", replyP);
 
             const targetLvl = await getUserLevel(targetId, peerId, false);
             if (targetLvl >= lvl) return await message.reply("❌ Нельзя кикнуть пользователя с равным или высшим уровнем.", replyP);
 
-            let reason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim() || "Причина не указана";
+            const reason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim() || "Причина не указана";
 
             let kicked = false;
             for (let i = 0; i < 5; i++) {
-                try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); kicked = true; break; }
-                catch (e) { await new Promise(r => setTimeout(r, 700)); }
+                try {
+                    await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID });
+                    kicked = true; break;
+                } catch (e) { await new Promise(r => setTimeout(r, 700)); }
             }
-            if (!kicked) return await message.reply("❌ Не удалось исключить пользователя.", replyP);
+            if (!kicked) return await message.reply("❌ Не удалось исключить (проверьте, что бот — админ беседы).", replyP);
 
             return await message.reply(`🚫 Игрок ${await getFullName(targetId)} исключён из беседы.\nПричина: ${reason}`, replyP);
         }
@@ -698,33 +533,55 @@ const moderationHandler = async (message) => {
             if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 3+).", replyP);
 
             const targetId = await resolveTarget(message, parts, 1);
-            if (!targetId) return await message.reply("❌ Укажите пользователя: /ban @user [дней] [причина] или ответом.", replyP);
+            if (!targetId) return await message.reply("❌ Укажите пользователя: /ban @user [дней] [причина].", replyP);
             if (targetId === ADMIN_ID) return await message.reply("❌ Нельзя забанить владельца.", replyP);
             if (targetId < 0) return await message.reply("❌ Нельзя забанить сообщество/бота.", replyP);
 
             const targetLvl = await getUserLevel(targetId, peerId, false);
             if (targetLvl >= lvl) return await message.reply("❌ Нельзя забанить пользователя с равным или высшим уровнем.", replyP);
 
-            let days = 0;
-            let reasonArr = parts.slice(1);
-            // убираем тег
-            const rawReason = reasonArr.join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim();
+            const rawReason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim();
             const rParts = rawReason.split(/\s+/).filter(Boolean);
-            if (rParts.length > 0 && /^\d+$/.test(rParts[0])) {
-                days = parseInt(rParts.shift());
-            }
+            let days = 0;
+            if (rParts.length > 0 && /^\d+$/.test(rParts[0])) days = parseInt(rParts.shift());
             const reason = rParts.join(' ').trim() || "Причина не указана";
             const until = days > 0 ? Date.now() + days * 86400000 : 0;
 
-            await dbRun("REPLACE INTO chat_bans (user_id, peer_id, reason, until) VALUES (?, ?, ?, ?)", [String(targetId), String(peerId), reason, until]);
+            await dbRun(
+                "REPLACE INTO chat_bans (user_id, peer_id, reason, until, cmd_msg_id, cmd_cmid, bot_msg_id) VALUES (?, ?, ?, ?, ?, ?, 0)",
+                [String(targetId), String(peerId), reason, until, message.id || 0, message.conversationMessageId || 0]
+            );
 
+            let kicked = false;
             for (let i = 0; i < 5; i++) {
-                try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); break; }
-                catch (e) { await new Promise(r => setTimeout(r, 800)); }
+                try {
+                    await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID });
+                    kicked = true; break;
+                } catch (e) { await new Promise(r => setTimeout(r, 800)); }
             }
 
             const daysStr = days > 0 ? `на ${days} дн.` : "навсегда";
-            return await message.reply(`🚫 Игрок ${await getFullName(targetId)} забанен ${daysStr}.\nПричина: ${reason}`, replyP);
+
+            const kb = Keyboard.builder().inline()
+                .callbackButton({ label: '🔓 Разбанить', payload: { cmd: 'ban_unban', user_id: String(targetId) }, color: Keyboard.POSITIVE_COLOR })
+                .callbackButton({ label: '🗑 Очистить', payload: { cmd: 'ban_clear', user_id: String(targetId), cmd_msg_id: String(message.id || 0), cmd_cmid: String(message.conversationMessageId || 0) }, color: Keyboard.NEGATIVE_COLOR });
+
+            let botMsgId = 0;
+            try {
+                const sendRes = await vk.api.messages.send({
+                    peer_id: peerId,
+                    message: `🚫 Игрок ${await getFullName(targetId)} забанен ${daysStr}.\nПричина: ${reason}${kicked ? '' : '\n\n⚠️ Не удалось исключить (проверьте права бота)'}`,
+                    keyboard: kb.toString(),
+                    random_id: 0,
+                    disable_mentions: 1
+                });
+                botMsgId = Array.isArray(sendRes) ? sendRes[0] : (sendRes && sendRes.id ? sendRes.id : 0);
+            } catch (e) {}
+
+            if (botMsgId) {
+                await dbRun("UPDATE chat_bans SET bot_msg_id = ? WHERE user_id = ? AND peer_id = ?", [String(botMsgId), String(targetId), String(peerId)]);
+            }
+            return;
         }
 
         // ===== /unban =====
@@ -756,28 +613,25 @@ const moderationHandler = async (message) => {
             const targetLvl = await getUserLevel(targetId, peerId, false);
             if (targetLvl >= lvl) return await message.reply("❌ Нельзя замутить пользователя с равным или высшим уровнем.", replyP);
 
+            const rawReason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim();
+            const rParts = rawReason.split(/\s+/).filter(Boolean);
             let mins = 60;
-            let rawReason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim();
-            let rParts = rawReason.split(/\s+/).filter(Boolean);
-            if (rParts.length > 0 && /^\d+$/.test(rParts[0])) {
-                mins = parseInt(rParts.shift());
-            }
+            if (rParts.length > 0 && /^\d+$/.test(rParts[0])) mins = parseInt(rParts.shift());
             const reason = rParts.join(' ').trim() || "Причина не указана";
             const muteUntil = Date.now() + mins * 60000;
 
-            await dbRun("REPLACE INTO mutes (user_id, peer_id, mute_until, reason) VALUES (?, ?, ?, ?)", [String(targetId), String(peerId), muteUntil, reason]);
+            await dbRun(
+                "REPLACE INTO mutes (user_id, peer_id, mute_until, reason) VALUES (?, ?, ?, ?)",
+                [String(targetId), String(peerId), muteUntil, reason]
+            );
 
             try {
                 await vk.api.messages.changeConversationMemberRestrictions({
-                    group_id: GROUP_ID,
-                    peer_id: peerId,
-                    member_id: targetId,
-                    action: 'ro',
-                    for: mins * 60
+                    group_id: GROUP_ID, peer_id: peerId, member_id: targetId, action: 'ro', for: mins * 60
                 });
             } catch(e) {}
 
-            return await message.reply(`🔇 Игрок ${await getFullName(targetId)} замучен на ${mins} мин.\nПричина: ${reason}`, replyP);
+            return await message.reply(`🔇 Игрок ${await getFullName(targetId)} замучен на ${mins} мин.\nДо: ${formatMSK(muteUntil)} (МСК)\nПричина: ${reason}`, replyP);
         }
 
         // ===== /unmute =====
@@ -802,7 +656,7 @@ const moderationHandler = async (message) => {
             return await message.reply(`✅ С ${await getFullName(targetId)} снят мут.`, replyP);
         }
 
-        // ===== /warn =====
+        // ===== /warn (ФИКС: X/3, авто-кик на 3-м) =====
         if (cmd === 'warn') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
             const lvl = await hasLevel(userId, peerId, 1);
@@ -816,10 +670,12 @@ const moderationHandler = async (message) => {
             const targetLvl = await getUserLevel(targetId, peerId, false);
             if (targetLvl >= lvl) return await message.reply("❌ Нельзя выдать варн пользователю с равным или высшим уровнем.", replyP);
 
-            let reason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim() || "Причина не указана";
+            const reason = parts.slice(1).join(' ').replace(/@\S+|\[id\d+\|[^\]]+\]|@id\d+/g, '').trim() || "Причина не указана";
 
-            const w = await dbRun("INSERT INTO warns (user_id, peer_id, admin_id, reason, created_at, active) VALUES (?, ?, ?, ?, ?, 1)",
-                [String(targetId), String(peerId), String(userId), reason, Date.now()]);
+            const w = await dbRun(
+                "INSERT INTO warns (user_id, peer_id, admin_id, reason, created_at, active, cmd_msg_id, cmd_cmid, bot_msg_id) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 0)",
+                [String(targetId), String(peerId), String(userId), reason, Date.now(), message.id || 0, message.conversationMessageId || 0]
+            );
             const warnId = w.lastID;
             const warnCount = await getActiveWarnCount(targetId, peerId);
 
@@ -828,9 +684,9 @@ const moderationHandler = async (message) => {
 
             const kb = Keyboard.builder().inline()
                 .callbackButton({ label: 'Снять варн', payload: { cmd: 'warn_remove', warn_id: String(warnId), user_id: String(targetId) }, color: Keyboard.SECONDARY_COLOR }).row()
-                .callbackButton({ label: 'Очистить', payload: { cmd: 'clear_msg' }, color: Keyboard.POSITIVE_COLOR });
+                .callbackButton({ label: '🗑 Очистить', payload: { cmd: 'warn_clear', warn_id: String(warnId), user_id: String(targetId), cmd_msg_id: String(message.id || 0), cmd_cmid: String(message.conversationMessageId || 0) }, color: Keyboard.POSITIVE_COLOR });
 
-            const warnMsg = `💬 Пользователь ${adminName} выдал варн пользователю - ${targetName} по причине: ${reason}\n\n⚠️ Предупреждение: ${warnCount}/2`;
+            const warnMsg = `💬 Пользователь ${adminName} выдал варн пользователю - ${targetName} по причине: ${reason}\n\n⚠️ Предупреждение: ${warnCount}/3`;
 
             const sendParams = {
                 peer_id: peerId,
@@ -848,10 +704,20 @@ const moderationHandler = async (message) => {
                 });
             }
 
-            try { await vk.api.messages.send(sendParams); } catch (e) { await message.reply(warnMsg, replyP); }
+            let botMsgId = 0;
+            try {
+                const sendRes = await vk.api.messages.send(sendParams);
+                botMsgId = Array.isArray(sendRes) ? sendRes[0] : (sendRes && sendRes.id ? sendRes.id : 0);
+            } catch (e) {
+                try { await message.reply(warnMsg, replyP); } catch(e2) {}
+            }
 
-            // При 2-м варне — авто-исключение
-            if (warnCount >= 2) {
+            if (botMsgId) {
+                await dbRun("UPDATE warns SET bot_msg_id = ? WHERE id = ?", [String(botMsgId), warnId]);
+            }
+
+            // Авто-кик на 3/3
+            if (warnCount >= 3) {
                 for (let i = 0; i < 5; i++) {
                     try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: targetId, group_id: GROUP_ID }); break; }
                     catch (e) { await new Promise(r => setTimeout(r, 700)); }
@@ -859,11 +725,12 @@ const moderationHandler = async (message) => {
                 try {
                     await vk.api.messages.send({
                         peer_id: peerId,
-                        message: `🚫 Игрок ${targetName} исключён из беседы (2/2 предупреждения).\nПричина: ${reason}`,
+                        message: `🚫 Игрок ${targetName} исключён из беседы (3/3 предупреждения).\nПричина: ${reason}`,
                         random_id: 0, disable_mentions: 1
                     });
                 } catch(e) {}
             }
+
             return;
         }
 
@@ -881,10 +748,10 @@ const moderationHandler = async (message) => {
 
             await dbRun("UPDATE warns SET active = 0 WHERE id = ?", [lastW.id]);
             const cnt = await getActiveWarnCount(targetId, peerId);
-            return await message.reply(`✅ Снят 1 варн с ${await getFullName(targetId)}. Осталось: ${cnt}/2`, replyP);
+            return await message.reply(`✅ Снят 1 варн с ${await getFullName(targetId)}. Осталось: ${cnt}/3`, replyP);
         }
 
-        // ===== /warnlist =====
+        // ===== /warnlist (X/3) =====
         if (cmd === 'warnlist') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
             const lvl = await hasLevel(userId, peerId, 2);
@@ -894,25 +761,11 @@ const moderationHandler = async (message) => {
             if (rows.length === 0) return await message.reply("✅ Нет пользователей с предупреждениями.", replyP);
 
             let out = `⚠️ СПИСОК ПРЕДУПРЕЖДЕНИЙ\n\n`;
-            for (const r of rows) out += `• ${await getFullName(r.user_id)} — ${r.c}/2\n`;
+            for (const r of rows) out += `• ${await getFullName(r.user_id)} — ${r.c}/3\n`;
             return await message.reply(out, replyP);
         }
 
-        // ===== /banlist =====
-        if (cmd === 'banlist') {
-            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
-            const lvl = await hasLevel(userId, peerId, 3);
-            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 3+).", replyP);
-
-            const rows = await dbAll("SELECT user_id, reason, until FROM chat_bans WHERE peer_id = ?", [String(peerId)]);
-            if (rows.length === 0) return await message.reply("✅ Бан-лист беседы пуст.", replyP);
-
-            let out = `🚫 БАН-ЛИСТ БЕСЕДЫ\n\n`;
-            for (const r of rows) out += `• ${await getFullName(r.user_id)} — ${banTimeStr(r.until)} (${r.reason || "без причины"})\n`;
-            return await message.reply(out, replyP);
-        }
-
-        // ===== /mutelist =====
+        // ===== /mutelist (ВРЕМЯ ПО МСК) =====
         if (cmd === 'mutelist') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
             const lvl = await hasLevel(userId, peerId, 2);
@@ -922,7 +775,26 @@ const moderationHandler = async (message) => {
             if (rows.length === 0) return await message.reply("✅ Нет замученных пользователей.", replyP);
 
             let out = `🔇 СПИСОК МУТОВ\n\n`;
-            for (const r of rows) out += `• ${await getFullName(r.user_id)} — до ${new Date(r.mute_until).toLocaleString('ru-RU')} (${formatTimeLeft(r.mute_until - Date.now())})\n`;
+            for (const r of rows) {
+                out += `• ${await getFullName(r.user_id)} — до ${formatMSK(r.mute_until)} (МСК) | осталось ${formatTimeLeft(r.mute_until - Date.now())}\n`;
+            }
+            return await message.reply(out, replyP);
+        }
+
+        // ===== /banlist (ВРЕМЯ ПО МСК) =====
+        if (cmd === 'banlist') {
+            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
+            const lvl = await hasLevel(userId, peerId, 3);
+            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 3+).", replyP);
+
+            const rows = await dbAll("SELECT user_id, reason, until FROM chat_bans WHERE peer_id = ?", [String(peerId)]);
+            if (rows.length === 0) return await message.reply("✅ Бан-лист беседы пуст.", replyP);
+
+            let out = `🚫 БАН-ЛИСТ БЕСЕДЫ\n\n`;
+            for (const r of rows) {
+                const untilStr = (!r.until || r.until === 0) ? 'навсегда' : `до ${formatMSK(r.until)} (МСК)`;
+                out += `• ${await getFullName(r.user_id)} — ${untilStr} (${r.reason || "без причины"})\n`;
+            }
             return await message.reply(out, replyP);
         }
 
@@ -935,7 +807,6 @@ const moderationHandler = async (message) => {
             const targetId = await resolveTarget(message, parts, 1);
             if (!targetId) return await message.reply("❌ Формат: /setaccess @user [0-7].", replyP);
 
-            // ищем число уровня
             const numMatch = parts.join(' ').match(/\b([0-8])\b/);
             if (!numMatch) return await message.reply("❌ Укажите уровень (0-7): /setaccess @user 3", replyP);
             const newLvl = parseInt(numMatch[1]);
@@ -959,30 +830,6 @@ const moderationHandler = async (message) => {
             return await message.reply(`✅ С ${await getFullName(targetId)} снят уровень доступа.`, replyP);
         }
 
-        // ===== /setrules =====
-        if (cmd === 'setrules') {
-            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
-            const lvl = await hasLevel(userId, peerId, 6);
-            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 6+).", replyP);
-
-            let rules = parts.slice(1).join(' ').trim();
-            if (message.hasReplyMessage && message.replyMessage.text) rules = message.replyMessage.text.trim();
-            if (!rules) return await message.reply("❌ Укажите текст правил или ответьте на сообщение с правилами.", replyP);
-
-            await dbRun("REPLACE INTO settings (peer_id, rules) VALUES (?, ?)", [String(peerId), rules]);
-            return await message.reply("✅ Правила беседы установлены. Проверить: /rules", replyP);
-        }
-
-        // ===== /delrules =====
-        if (cmd === 'delrules') {
-            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
-            const lvl = await hasLevel(userId, peerId, 6);
-            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 6+).", replyP);
-
-            await dbRun("DELETE FROM settings WHERE peer_id = ?", [String(peerId)]);
-            return await message.reply("✅ Правила беседы удалены.", replyP);
-        }
-
         // ===== /timeout =====
         if (cmd === 'timeout') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
@@ -994,10 +841,10 @@ const moderationHandler = async (message) => {
 
             const until = Date.now() + dur;
             await dbRun("REPLACE INTO meta (k, v) VALUES (?, ?)", [`timeout_${peerId}`, String(until)]);
-            return await message.reply(`⏳ Режим тишины включён до ${new Date(until).toLocaleString('ru-RU')}.`, replyP);
+            return await message.reply(`⏳ Режим тишины включён до ${formatMSK(until)} (МСК).`, replyP);
         }
 
-        // ===== /logs =====
+        // ===== /logs (ВРЕМЯ ПО МСК) =====
         if (cmd === 'logs') {
             if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
             const lvl = await hasLevel(userId, peerId, 3);
@@ -1011,12 +858,10 @@ const moderationHandler = async (message) => {
             const mute = await dbGet("SELECT reason, mute_until FROM mutes WHERE user_id = ? AND peer_id = ?", [String(targetId), String(peerId)]);
 
             let out = `📋 ЛОГИ: ${await getFullName(targetId)}\n\n`;
-            out += `🚫 Бан: ${ban ? `${banTimeStr(ban.until)} (${ban.reason})` : 'нет'}\n`;
-            out += `🔇 Мут: ${mute && mute.mute_until > Date.now() ? `до ${new Date(mute.mute_until).toLocaleString('ru-RU')}` : 'нет'}\n\n`;
+            out += `🚫 Бан: ${ban ? (ban.until === 0 ? 'навсегда' : `до ${formatMSK(ban.until)} (МСК)`) + ` (${ban.reason})` : 'нет'}\n`;
+            out += `🔇 Мут: ${mute && mute.mute_until > Date.now() ? `до ${formatMSK(mute.mute_until)} (МСК)` : 'нет'}\n\n`;
             out += `⚠️ Варны (${warns.length}):\n`;
-            for (const w of warns) {
-                out += `• ${new Date(w.created_at).toLocaleString('ru-RU')} — ${w.reason} ${w.active ? '🟢' : '⚪'}\n`;
-            }
+            for (const w of warns) out += `• ${formatMSK(w.created_at)} (МСК) — ${w.reason} ${w.active ? '🟢' : '⚪'}\n`;
             return await message.reply(out, replyP);
         }
 
@@ -1074,19 +919,75 @@ const moderationHandler = async (message) => {
             } catch (e) { return await message.reply("❌ Не удалось изменить название.", replyP); }
         }
 
+        // ===== /setrules =====
+        if (cmd === 'setrules') {
+            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
+            const lvl = await hasLevel(userId, peerId, 6);
+            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 6+).", replyP);
+
+            let rules = parts.slice(1).join(' ').trim();
+            if (message.hasReplyMessage && message.replyMessage.text) rules = message.replyMessage.text.trim();
+            if (!rules) return await message.reply("❌ Укажите текст правил или ответьте на сообщение с правилами.", replyP);
+
+            await dbRun("REPLACE INTO settings (peer_id, rules) VALUES (?, ?)", [String(peerId), rules]);
+            return await message.reply("✅ Правила беседы установлены. Проверить: /rules", replyP);
+        }
+
+        // ===== /delrules =====
+        if (cmd === 'delrules') {
+            if (!isChat) return await message.reply("❌ Только в беседе.", replyP);
+            const lvl = await hasLevel(userId, peerId, 6);
+            if (!lvl) return await message.reply("❌ Недостаточно прав (нужен уровень 6+).", replyP);
+
+            await dbRun("DELETE FROM settings WHERE peer_id = ?", [String(peerId)]);
+            return await message.reply("✅ Правила беседы удалены.", replyP);
+        }
+
     } catch (e) {
-        console.error("Moderation handler error:", e);
+        console.error("mainHandler error:", e);
     }
 };
 
-vk.updates.on('message_new', moderationHandler);
+console.log("ЧАСТЬ 2 ЗАГРУЖЕНА");
+// ==================== STAR MANAGER — ЧАСТЬ 3/3 (ФИНАЛ) ====================
 
-console.log("ЧАСТЬ 3 ЗАГРУЖЕНА");
-// ==================== STAR MANAGER — ЧАСТЬ 4/4 (КНОПКИ, АВТО-КИК, ЗАПУСК) ====================
+// Надёжное удаление пары сообщений (команда + ответ бота)
+async function deletePair(peerId, cmdMsgId, cmdCmid, botMsgId, botCmid) {
+    const msgIds = [];
+    if (cmdMsgId && Number(cmdMsgId) > 0) msgIds.push(Number(cmdMsgId));
+    if (botMsgId && Number(botMsgId) > 0) msgIds.push(Number(botMsgId));
 
-const banNotifyCache = new Map();
-const reportReplyStates = new Map(); // для ответа на /report
-const reportSpamWarns = new Map();   // предупреждения спамерам
+    const cmids = [];
+    if (cmdCmid && Number(cmdCmid) > 0) cmids.push(Number(cmdCmid));
+    if (botCmid && Number(botCmid) > 0) cmids.push(Number(botCmid));
+
+    let ok = false;
+
+    if (msgIds.length > 0) {
+        try {
+            await vk.api.messages.delete({ message_ids: msgIds, delete_for_all: 1 });
+            ok = true;
+        } catch (e) {}
+    }
+
+    if (!ok && cmids.length > 0) {
+        try {
+            await vk.api.messages.delete({ peer_id: peerId, cmids, delete_for_all: 1 });
+            ok = true;
+        } catch (e) {}
+    }
+
+    if (!ok) {
+        for (const id of msgIds) {
+            try { await vk.api.messages.delete({ message_ids: [id], delete_for_all: 1 }); } catch (e) {}
+        }
+        for (const cid of cmids) {
+            try { await vk.api.messages.delete({ peer_id: peerId, cmids: [cid], delete_for_all: 1 }); } catch (e) {}
+        }
+    }
+
+    return ok;
+}
 
 // ==================== ОБРАБОТКА КНОПОК ====================
 vk.updates.on('message_event', async (context) => {
@@ -1099,7 +1000,6 @@ vk.updates.on('message_event', async (context) => {
         const payload = context.eventPayload;
         const userId = context.userId;
         const peerId = context.peerId;
-        const isLs = (peerId === userId);
 
         // ===== /help переключение уровней =====
         if (payload.cmd === 'help_level') {
@@ -1120,7 +1020,46 @@ vk.updates.on('message_event', async (context) => {
             return;
         }
 
-        // ===== Снять варн (кнопка под сообщением варна) =====
+        // ===== Разбанить (кнопка на сообщении бана) =====
+        if (payload.cmd === 'ban_unban') {
+            const targetId = parseInt(payload.user_id);
+            const lvl = await hasLevel(userId, peerId, 3);
+            if (!lvl) return await safeAnswer({ type: 'show_snackbar', text: '❌ Недостаточно прав (нужен уровень 3+)' });
+
+            await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(targetId), String(peerId)]);
+            await safeAnswer({ type: 'show_snackbar', text: '✅ Игрок разбанен' });
+
+            try {
+                await vk.api.messages.edit({
+                    peer_id: peerId,
+                    message: `✅ Игрок ${await getFullName(targetId)} разбанен в беседе.`,
+                    keyboard: Keyboard.builder().toString(),
+                    conversation_message_id: context.conversationMessageId,
+                    disable_mentions: 1
+                });
+            } catch (e) {}
+            return;
+        }
+
+        // ===== Очистить сообщения бана (команда /ban + ответ бота) =====
+        if (payload.cmd === 'ban_clear') {
+            const targetId = parseInt(payload.user_id);
+            const lvl = await hasLevel(userId, peerId, 2);
+            if (!lvl) return await safeAnswer({ type: 'show_snackbar', text: '❌ Недостаточно прав (нужен уровень 2+)' });
+
+            const b = await dbGet("SELECT cmd_msg_id, cmd_cmid, bot_msg_id FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(targetId), String(peerId)]);
+
+            const cmdMsgId = b && b.cmd_msg_id ? b.cmd_msg_id : payload.cmd_msg_id;
+            const cmdCmid = b && b.cmd_cmid ? b.cmd_cmid : payload.cmd_cmid;
+            const botMsgId = b && b.bot_msg_id ? b.bot_msg_id : 0;
+            const botCmid = context.conversationMessageId;
+
+            await deletePair(peerId, cmdMsgId, cmdCmid, botMsgId, botCmid);
+            await safeAnswer({ type: 'show_snackbar', text: '🗑 Сообщения очищены' });
+            return;
+        }
+
+        // ===== Снять варн =====
         if (payload.cmd === 'warn_remove') {
             const warnId = parseInt(payload.warn_id);
             const targetId = parseInt(payload.user_id);
@@ -1138,27 +1077,35 @@ vk.updates.on('message_event', async (context) => {
             try {
                 await vk.api.messages.edit({
                     peer_id: peerId,
-                    message: `✅ Варн снят пользователю ${await getFullName(targetId)}\nОсталось предупреждений: ${cnt}/2`,
+                    message: `✅ Варн снят пользователю ${await getFullName(targetId)}\nОсталось предупреждений: ${cnt}/3`,
                     keyboard: Keyboard.builder().toString(),
-                    conversation_message_id: context.conversationMessageId
+                    conversation_message_id: context.conversationMessageId,
+                    disable_mentions: 1
                 });
             } catch (e) {}
             return;
         }
 
-        // ===== Очистить сообщение варна =====
-        if (payload.cmd === 'clear_msg') {
-            const lvl = await hasLevel(userId, peerId, 1);
-            if (!lvl) return await safeAnswer({ type: 'show_snackbar', text: '❌ Недостаточно прав (нужен уровень 1+)' });
+        // ===== Очистить сообщения варна (команда /warn + ответ бота) =====
+        if (payload.cmd === 'warn_clear') {
+            const warnId = parseInt(payload.warn_id);
+            const targetId = parseInt(payload.user_id);
 
-            try {
-                await vk.api.messages.delete({
-                    peer_id: peerId,
-                    cmids: [context.conversationMessageId],
-                    delete_for_all: 1
-                });
-            } catch (e) {}
-            await safeAnswer({});
+            const lvl = await hasLevel(userId, peerId, 2);
+            if (!lvl) return await safeAnswer({ type: 'show_snackbar', text: '❌ Недостаточно прав (нужен уровень 2+)' });
+
+            const w = await dbGet("SELECT cmd_msg_id, cmd_cmid, bot_msg_id FROM warns WHERE id = ?", [warnId]);
+
+            // деактивируем варн
+            await dbRun("UPDATE warns SET active = 0 WHERE id = ?", [warnId]);
+
+            const cmdMsgId = w && w.cmd_msg_id ? w.cmd_msg_id : payload.cmd_msg_id;
+            const cmdCmid = w && w.cmd_cmid ? w.cmd_cmid : payload.cmd_cmid;
+            const botMsgId = w && w.bot_msg_id ? w.bot_msg_id : 0;
+            const botCmid = context.conversationMessageId;
+
+            await deletePair(peerId, cmdMsgId, cmdCmid, botMsgId, botCmid);
+            await safeAnswer({ type: 'show_snackbar', text: '🗑 Варн и сообщения очищены' });
             return;
         }
 
@@ -1171,7 +1118,7 @@ vk.updates.on('message_event', async (context) => {
             if (!rep) return await safeAnswer({ type: 'show_snackbar', text: '❌ Репорт не найден' });
             if (rep.status !== 'pending') return await safeAnswer({ type: 'show_snackbar', text: '❌ Репорт уже закрыт' });
 
-            reportReplyStates.set(userId, rid);
+            reportReplyStates.set(String(userId), rid);
             await safeAnswer({ type: 'show_snackbar', text: '✍️ Напишите ответ следующим сообщением' });
 
             try {
@@ -1219,6 +1166,37 @@ vk.updates.on('message_event', async (context) => {
             return;
         }
 
+        // ===== Репорт: Закрыть =====
+        if (payload.cmd === 'report_close') {
+            if (userId !== ADMIN_ID) return await safeAnswer({ type: 'show_snackbar', text: '❌ Только владелец' });
+
+            const rid = parseInt(payload.id);
+            const rep = await dbGet("SELECT * FROM reports WHERE id = ?", [rid]);
+            if (!rep) return await safeAnswer({ type: 'show_snackbar', text: '❌ Репорт не найден' });
+            if (rep.status !== 'pending') return await safeAnswer({ type: 'show_snackbar', text: '❌ Репорт уже закрыт' });
+
+            await dbRun("UPDATE reports SET status = 'closed' WHERE id = ?", [rid]);
+            await safeAnswer({ type: 'show_snackbar', text: '✅ Репорт закрыт' });
+
+            try {
+                await vk.api.messages.send({
+                    peer_id: Number(rep.reporter_id),
+                    message: `📩 Ваш репорт #${rid} закрыт администрацией.`,
+                    random_id: 0
+                });
+            } catch (e) {}
+
+            try {
+                await vk.api.messages.edit({
+                    peer_id: peerId,
+                    message: `✅ Репорт #${rid} закрыт.`,
+                    keyboard: Keyboard.builder().toString(),
+                    conversation_message_id: context.conversationMessageId
+                });
+            } catch (e) {}
+            return;
+        }
+
         if (payload.cmd === 'none') return await safeAnswer({});
         await safeAnswer({});
 
@@ -1228,7 +1206,7 @@ vk.updates.on('message_event', async (context) => {
     }
 });
 
-// ==================== ВХОД ПОЛЬЗОВАТЕЛЯ (АВТО-КИК ЗА БАН) ====================
+// ==================== ВХОД ПОЛЬЗОВАТЕЛЯ (АВТО-КИК ЗА БАН + ПРИВЕТСТВИЕ БОТА) ====================
 vk.updates.on('chat_invite_user', async (context) => {
     if (context.memberId > 0) {
         const ban = await dbGet(
@@ -1268,7 +1246,6 @@ vk.updates.on('chat_invite_user', async (context) => {
         }
     }
 
-    // Если бота добавили в беседу
     if (String(context.memberId) === String(-GROUP_ID)) {
         let isAdmin = false;
         try {
@@ -1293,57 +1270,15 @@ vk.updates.on('chat_invite_user', async (context) => {
     }
 });
 
-// ==================== УДАЛЕНИЕ СООБЩЕНИЙ ОТ ЗАМУЧЕННЫХ / ТАЙМАУТ / БАН ====================
+// ==================== ОТВЕТ НА РЕПОРТ (ТЕКСТОВЫЙ ВВОД ОТ ВЛАДЕЛЬЦА) ====================
 vk.updates.on('message_new', async (context) => {
-    if (context.isOutbox || context.senderId < 0) return;
-    const userId = context.senderId;
-    const peerId = context.peerId;
-    if (peerId === userId) return; // только беседы
-    if (userId === ADMIN_ID) return;
+    if (context.isOutbox) return;
+    if (context.senderId !== ADMIN_ID) return;
+    if (!reportReplyStates.has(String(context.senderId))) return;
+    if (context.text && context.text.startsWith('/')) return;
 
-    // Проверка бана (на случай если проскочил)
-    const ban = await dbGet("SELECT reason, until FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
-    if (ban) {
-        if (ban.until !== 0 && Date.now() > ban.until) {
-            await dbRun("DELETE FROM chat_bans WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
-        } else {
-            for (let i = 0; i < 3; i++) {
-                try { await vk.api.messages.removeChatUser({ chat_id: peerId - 2000000000, user_id: userId, group_id: GROUP_ID }); break; }
-                catch (e) { await new Promise(r => setTimeout(r, 500)); }
-            }
-            return;
-        }
-    }
-
-    // Проверка мута
-    const mute = await dbGet("SELECT mute_until, reason FROM mutes WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
-    if (mute) {
-        if (Date.now() < mute.mute_until) {
-            try { await vk.api.messages.delete({ peer_id: peerId, cmids: [context.conversationMessageId], delete_for_all: 1 }); } catch (e) {}
-            return;
-        } else {
-            await dbRun("DELETE FROM mutes WHERE user_id = ? AND peer_id = ?", [String(userId), String(peerId)]);
-        }
-    }
-
-    // Проверка таймаута (режим тишины)
-    const toRow = await dbGet("SELECT v FROM meta WHERE k = ?", [`timeout_${peerId}`]);
-    if (toRow && Number(toRow.v) > Date.now()) {
-        const lvl = await getUserLevel(userId, peerId, false);
-        if (lvl < 3) {
-            try { await vk.api.messages.delete({ peer_id: peerId, cmids: [context.conversationMessageId], delete_for_all: 1 }); } catch (e) {}
-            return;
-        }
-    }
-});
-
-// ==================== ОТВЕТ НА РЕПОРТ (ТЕКСТОВЫЙ ВВОД) ====================
-vk.updates.on('message_new', async (context) => {
-    if (context.isOutbox || context.senderId !== ADMIN_ID) return;
-    if (!reportReplyStates.has(context.senderId)) return;
-
-    const rid = reportReplyStates.get(context.senderId);
-    reportReplyStates.delete(context.senderId);
+    const rid = reportReplyStates.get(String(context.senderId));
+    reportReplyStates.delete(String(context.senderId));
 
     const rep = await dbGet("SELECT * FROM reports WHERE id = ?", [rid]);
     if (!rep) return await context.reply("❌ Репорт не найден.");
@@ -1351,25 +1286,43 @@ vk.updates.on('message_new', async (context) => {
     const replyText = context.text || "Без ответа";
     await dbRun("UPDATE reports SET status = 'answered' WHERE id = ?", [rid]);
 
+    let sent = false;
     try {
         await vk.api.messages.send({
             peer_id: Number(rep.reporter_id),
             message: `📩 Ответ администрации по вашему репорту #${rid}:\n\n${replyText}`,
             random_id: 0
         });
-    } catch (e) {}
+        sent = true;
+    } catch (e) { console.error("[REPORT REPLY SEND ERROR]", e); }
 
-    return await context.reply(`✅ Ответ отправлен игроку ${await getFullName(rep.reporter_id)}.`);
+    if (sent) return await context.reply(`✅ Ответ отправлен игроку ${await getFullName(rep.reporter_id)}.`);
+    return await context.reply(`❌ Не удалось отправить ответ игроку ${await getFullName(rep.reporter_id)} (возможно, закрыты ЛС).`);
 });
 
-// ==================== ПОДКЛЮЧЕНИЕ ОСНОВНЫХ ОБРАБОТЧИКОВ ====================
-vk.updates.on('message_new', messageNewHandler);
+// ==================== ПОДКЛЮЧЕНИЕ ОСНОВНОГО ОБРАБОТЧИКА ====================
+vk.updates.on('message_new', mainHandler);
 
-console.log("ЧАСТЬ 4 ЗАГРУЖЕНА");
+// ==================== ПЕРИОДИЧЕСКАЯ ОЧИСТКА ПРОСРОЧЕННЫХ ====================
+async function cleanupExpired() {
+    try {
+        const now = Date.now();
+        await dbRun("DELETE FROM chat_bans WHERE until > 0 AND until < ?", [now]);
+        await dbRun("DELETE FROM mutes WHERE mute_until < ?", [now]);
+    } catch (e) {
+        console.error('cleanupExpired error:', e);
+    }
+}
+setInterval(cleanupExpired, 5 * 60 * 1000);
+
+process.on('unhandledRejection', (err) => console.error('UNHANDLED REJECTION:', err));
+process.on('uncaughtException', (err) => console.error('UNCAUGHT EXCEPTION:', err));
+
+console.log("ЧАСТЬ 3 ЗАГРУЖЕНА");
 
 // ==================== ЗАПУСК ====================
 console.log("=========================================");
-console.log("⭐ ЗАПУСК STAR MANAGER — ЧАТ-МЕНЕДЖЕР...");
+console.log("⭐ ЗАПУСК STAR MANAGER — ЧАТ-МЕНЕДЖЕР (v1.3)...");
 console.log("=========================================");
 
 vk.updates.startPolling().then(() => {
